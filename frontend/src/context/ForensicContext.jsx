@@ -72,30 +72,8 @@ const INITIAL_TASKS = [
 
 const INITIAL_NOTIFICATIONS = [];
 
-// Futuristic audio chime
-const playCyberChime = () => {
-  try {
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextClass) return;
-    const ctx = new AudioContextClass();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(587.33, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.12);
-    osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.25);
-    
-    gain.gain.setValueAtTime(0.25, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4);
-    
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    
-    osc.start();
-    osc.stop(ctx.currentTime + 0.4);
-  } catch (e) {}
-};
+// Futuristic audio chime (disabled)
+const playCyberChime = () => {};
 
 // Categorize anti-cheat infractions and generate plain-English explanations
 export const analyzeBreachReason = (reason = '', details = {}) => {
@@ -801,8 +779,6 @@ export const ForensicProvider = ({ children }) => {
           }
           if (data.notification) {
             setNotifications(prev => [data.notification, ...prev]);
-            setActivePopupNotification(data.notification);
-            playCyberChime();
           }
         } else if (data?.type === 'TASK_VERDICT_UPDATED') {
           if (data.updatedTasks) {
@@ -988,10 +964,6 @@ export const ForensicProvider = ({ children }) => {
           setNotifications(prev => {
             const existingIds = new Set(prev.map(n => n.id));
             const brandNew = serverData.notifications.filter(n => !existingIds.has(n.id));
-            if (brandNew.length > 0) {
-              setActivePopupNotification(brandNew[0]);
-              playCyberChime();
-            }
             try {
               localStorage.setItem('forensic_notifications_state', JSON.stringify(serverData.notifications));
             } catch (e) {}
@@ -1277,8 +1249,6 @@ export const ForensicProvider = ({ children }) => {
     };
 
     setNotifications(prev => [newNotif, ...prev]);
-    setActivePopupNotification(newNotif);
-    playCyberChime();
 
     if (broadcastChannelRef.current) {
       broadcastChannelRef.current.postMessage({
