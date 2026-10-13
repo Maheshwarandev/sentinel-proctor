@@ -12,7 +12,8 @@ import {
   Terminal,
   Zap,
   Edit3,
-  Cpu
+  Cpu,
+  ChevronLeft
 } from 'lucide-react';
 import { useForensics } from '../context/ForensicContext';
 
@@ -62,7 +63,9 @@ export const AdminSidebar = ({ isOpen, onClose }) => {
 
   const handleNav = (path) => {
     navigate(path);
-    onClose?.();
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      onClose?.();
+    }
   };
 
   return (
@@ -70,33 +73,33 @@ export const AdminSidebar = ({ isOpen, onClose }) => {
       {/* Backdrop for mobile */}
       {isOpen && (
         <div
-          className="fixed inset-0 bg-black/50 z-30 lg:hidden"
+          className="fixed inset-0 bg-black/50 z-30 lg:hidden backdrop-blur-xs transition-opacity"
           onClick={onClose}
         />
       )}
 
       {/* Sidebar panel */}
       <aside
-        className={`admin-sidebar ${isOpen ? 'open' : ''} flex flex-col bg-surface-raised border-r border-surface-border`}
+        className={`admin-sidebar ${isOpen ? 'open' : ''} flex flex-col bg-surface-raised border-r border-surface-border shadow-2xl lg:shadow-none`}
       >
-        {/* Logo */}
-        <div className="flex items-center justify-between px-5 h-16 border-b border-surface-border shrink-0">
+        {/* Logo & Collapse Header */}
+        <div className="flex items-center justify-between px-4 h-16 border-b border-surface-border shrink-0">
           <button
             onClick={() => handleNav('/admin')}
-            className="flex items-center gap-2.5 cursor-pointer group"
+            className="flex items-center gap-2.5 cursor-pointer group min-w-0"
           >
-            <div className={`w-8 h-8 rounded-xl flex items-center justify-center border transition-all ${
+            <div className={`w-8 h-8 rounded-xl flex items-center justify-center border shrink-0 transition-all ${
               isRedLockdownActive
                 ? 'bg-rose-500/15 border-rose-500/40 text-rose-400'
                 : 'bg-accent/10 border-accent/25 text-accent group-hover:bg-accent/20'
             }`}>
               <ShieldCheck className="w-4 h-4" />
             </div>
-            <div>
-              <span className="text-sm font-bold text-content-primary">
+            <div className="text-left min-w-0">
+              <span className="text-sm font-bold text-content-primary whitespace-nowrap block">
                 Sentinel<span className="text-accent">.</span>Proctor
               </span>
-              <div className={`text-[10px] font-medium leading-none mt-0.5 ${
+              <div className={`text-[10px] font-medium leading-none mt-0.5 whitespace-nowrap block ${
                 isRedLockdownActive ? 'text-rose-400' : 'text-content-muted'
               }`}>
                 {isRedLockdownActive ? 'LOCKDOWN ACTIVE' : 'Supervisor Console'}
@@ -104,12 +107,14 @@ export const AdminSidebar = ({ isOpen, onClose }) => {
             </div>
           </button>
 
-          {/* Close on mobile */}
+          {/* Slide collapse button */}
           <button
             onClick={onClose}
-            className="lg:hidden p-1.5 rounded-lg text-content-muted hover:text-content-primary hover:bg-surface-base transition-colors"
+            className="p-1.5 rounded-lg text-content-muted hover:text-content-primary hover:bg-surface-base transition-colors cursor-pointer shrink-0"
+            title="Slide sidebar closed"
           >
-            <X className="w-4 h-4" />
+            <ChevronLeft className="w-4 h-4 hidden lg:block" />
+            <X className="w-4 h-4 lg:hidden" />
           </button>
         </div>
 
@@ -117,7 +122,7 @@ export const AdminSidebar = ({ isOpen, onClose }) => {
         <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-5">
           {NAV_ITEMS.map(({ group, items }) => (
             <div key={group}>
-              <p className="text-[10px] font-semibold text-content-muted uppercase tracking-widest px-2 mb-1.5">
+              <p className="text-[10px] font-semibold text-content-muted uppercase tracking-widest px-2 mb-1.5 whitespace-nowrap">
                 {group}
               </p>
               <div className="space-y-0.5">
@@ -130,18 +135,18 @@ export const AdminSidebar = ({ isOpen, onClose }) => {
                     <button
                       key={`${path}-${label}`}
                       onClick={() => handleNav(path)}
-                      className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer ${
+                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer whitespace-nowrap flex-nowrap ${
                         active
-                          ? 'bg-accent/10 text-accent'
+                          ? 'bg-accent/10 text-accent font-semibold'
                           : 'text-content-muted hover:text-content-primary hover:bg-surface-elevated'
                       }`}
                     >
-                      <span className="flex items-center gap-2.5">
+                      <span className="flex items-center gap-2.5 whitespace-nowrap min-w-0 flex-nowrap">
                         <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-accent' : 'text-content-muted'}`} />
-                        {label}
+                        <span className="whitespace-nowrap tracking-tight">{label}</span>
                       </span>
                       {badge !== null && (
-                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center ${
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center shrink-0 ${
                           isDanger
                             ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
                             : 'bg-accent/15 text-accent border border-accent/25'

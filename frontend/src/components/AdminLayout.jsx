@@ -5,8 +5,20 @@ import { RedLockdownBanner } from './RedLockdownBanner';
 import { useForensics } from '../context/ForensicContext';
 
 export const AdminLayout = ({ children }) => {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    const saved = localStorage.getItem('admin_sidebar_open');
+    if (saved !== null) return saved === 'true';
+    return typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
+  });
   const { isRedLockdownActive } = useForensics();
+
+  const toggleSidebar = () => {
+    setSidebarOpen(prev => {
+      const next = !prev;
+      localStorage.setItem('admin_sidebar_open', String(next));
+      return next;
+    });
+  };
 
   return (
     <div className={`admin-layout font-sans ${
@@ -20,19 +32,27 @@ export const AdminLayout = ({ children }) => {
       )}
 
       {/* Sidebar */}
-      <AdminSidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <AdminSidebar
+        isOpen={sidebarOpen}
+        onClose={() => {
+          setSidebarOpen(false);
+          localStorage.setItem('admin_sidebar_open', 'false');
+        }}
+      />
 
       {/* Main content area */}
-      <div className="admin-main flex flex-col min-h-screen">
+      <div className={`admin-main flex flex-col min-h-screen ${sidebarOpen ? 'sidebar-open' : 'sidebar-closed'}`}>
         {/* Lockdown banner — sticky at top of main column */}
         <RedLockdownBanner />
 
         {/* Top bar (visible on all screens, adjusting for mobile) */}
         <header className="sticky top-0 z-20 flex items-center justify-between px-4 h-16 bg-surface-base border-b border-surface-border">
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
             <button
-              onClick={() => setSidebarOpen(true)}
-              className="lg:hidden p-2 rounded-xl text-content-muted hover:text-content-primary hover:bg-surface-raised transition-colors"
+              onClick={toggleSidebar}
+              className="p-2 rounded-xl text-content-muted hover:text-content-primary hover:bg-surface-raised transition-colors cursor-pointer"
+              title={sidebarOpen ? "Slide sidebar closed" : "Slide sidebar open"}
+              aria-label="Toggle Sidebar"
             >
               <Menu className="w-5 h-5" />
             </button>

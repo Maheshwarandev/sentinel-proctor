@@ -8,7 +8,7 @@
 
 :root {
   color-scheme: dark;
-  --sidebar-width: 250px;
+  --sidebar-width: 270px;
 }
 
 body {
@@ -27,11 +27,12 @@ body {
 ::-webkit-scrollbar-thumb:hover { background: #334155; }
 
 /* ============================================================
-   LAYOUT UTILITIES
+   LAYOUT UTILITIES & SLIDABLE SIDEBAR
    ============================================================ */
 .admin-layout {
   display: flex;
   min-height: 100vh;
+  position: relative;
 }
 
 .admin-sidebar {
@@ -40,25 +41,39 @@ body {
   position: fixed;
   top: 0;
   left: 0;
+  bottom: 0;
   height: 100vh;
   z-index: 40;
-  transition: transform 0.25s ease;
+  transform: translateX(-100%);
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+
+.admin-sidebar.open {
+  transform: translateX(0);
 }
 
 .admin-main {
-  margin-left: var(--sidebar-width);
   flex: 1;
   min-width: 0;
+  margin-left: 0;
+  transition: margin-left 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-@media (max-width: 1023px) {
+@media (min-width: 1024px) {
   .admin-sidebar {
     transform: translateX(-100%);
   }
+
   .admin-sidebar.open {
     transform: translateX(0);
   }
-  .admin-main {
+
+  .admin-main.sidebar-open {
+    margin-left: var(--sidebar-width);
+  }
+
+  .admin-main.sidebar-closed {
     margin-left: 0;
   }
 }
@@ -116,43 +131,7 @@ body {
   animation: streamAlertProgress 7.5s linear forwards;
 }
 
-/* ─── Admin Sidebar Layout ──────────────────────────────────────────────── */
 
-/* The root shell: sidebar fixed on the left, main column fills the rest */
-.admin-layout {
-  display: flex;
-  min-height: 100vh;
-}
-
-/* Sidebar: hidden (off-screen) by default on mobile, fixed on desktop */
-.admin-sidebar {
-  width: 240px;
-  flex-shrink: 0;
-  position: fixed;
-  top: 0;
-  left: 0;
-  bottom: 0;
-  z-index: 40;
-  transform: translateX(-100%);
-  transition: transform 0.25s ease;
-}
-
-/* Open state — mobile drawer slides in */
-.admin-sidebar.open {
-  transform: translateX(0);
-}
-
-/* On large screens: always visible */
-@media (min-width: 1024px) {
-  .admin-sidebar {
-    transform: translateX(0);
-  }
-
-  /* Push main content to the right of the 240px sidebar */
-  .admin-main {
-    margin-left: 240px;
-  }
-}
 /* Slide-in for modals/panels */
 @keyframes slideInFromBottom {
   from { opacity: 0; transform: translateY(12px); }
