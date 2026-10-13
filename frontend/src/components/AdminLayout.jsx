@@ -1,16 +1,28 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Menu } from 'lucide-react';
 import { AdminSidebar } from './AdminSidebar';
 import { RedLockdownBanner } from './RedLockdownBanner';
 import { useForensics } from '../context/ForensicContext';
 
 export const AdminLayout = ({ children }) => {
+  const location = useLocation();
+  const mainRef = useRef(null);
+
   const [sidebarOpen, setSidebarOpen] = useState(() => {
     const saved = localStorage.getItem('admin_sidebar_open');
     if (saved !== null) return saved === 'true';
     return typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
   });
   const { isRedLockdownActive } = useForensics();
+
+  // Reset scroll to top whenever route changes
+  useEffect(() => {
+    if (mainRef.current) {
+      mainRef.current.scrollTop = 0;
+    }
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
 
   const toggleSidebar = () => {
     setSidebarOpen(prev => {
@@ -85,7 +97,7 @@ export const AdminLayout = ({ children }) => {
         </header>
 
         {/* Page content */}
-        <main className="flex-1 overflow-auto bg-surface-base">
+        <main ref={mainRef} className="flex-1 overflow-auto bg-surface-base">
           {children}
         </main>
       </div>

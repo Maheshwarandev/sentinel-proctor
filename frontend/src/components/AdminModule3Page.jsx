@@ -29,12 +29,55 @@ export const AdminModule3Page = () => {
     tasks, 
     approveTask, 
     flagTask, 
+    clearTask,
+    submitWritingPractice,
     notifications, 
     checkTaskFromNotification,
     getModule2TimeStatus
   } = useForensics();
 
+  const [toastMessage, setToastMessage] = useState(null);
+  const [auditNote, setAuditNote] = useState('');
+
+  const showToast = (msg) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 3500);
+  };
+
   const timeStatus = typeof getModule2TimeStatus === 'function' ? getModule2TimeStatus() : null;
+
+  const handleResetWritingTask = () => {
+    if (clearTask) {
+      clearTask('mod-3-writing');
+      showToast('Module 3 handwriting task reset to PENDING.');
+    }
+  };
+
+  const handleSimulatePhotoUpload = () => {
+    const sampleSvg = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800" viewBox="0 0 600 800"><rect width="100%" height="100%" fill="%23fcfbfa"/><line x1="60" y1="0" x2="60" y2="800" stroke="%23f87171" stroke-width="2"/><g stroke="%23cbd5e1" stroke-width="1">' + Array.from({length: 24}, (_, i) => `<line x1="0" y1="${90 + i * 28}" x2="600" y2="${90 + i * 28}"/>`).join('') + '</g><text x="80" y="75" font-family="cursive, serif" font-size="20" fill="%230f172a" font-weight="bold">Backend Servers &amp; APIs - Notes</text><text x="80" y="118" font-family="cursive, serif" font-size="14" fill="%231e293b">1. A client is a device or program that makes requests.</text><text x="80" y="146" font-family="cursive, serif" font-size="14" fill="%231e293b">2. A backend server is a powerful computer handling logic.</text><text x="80" y="174" font-family="cursive, serif" font-size="14" fill="%231e293b">3. An API allows frontend and backend to communicate.</text><text x="80" y="202" font-family="cursive, serif" font-size="14" fill="%231e293b">4. HTTP requests carry verbs like GET, POST, PUT.</text><text x="80" y="230" font-family="cursive, serif" font-size="14" fill="%231e293b">5. Status codes like 200 OK and 404 indicate result.</text></svg>';
+    if (submitWritingPractice) {
+      submitWritingPractice({
+        photos: [sampleSvg]
+      });
+      showToast('Sample handwriting page uploaded for inspection!');
+    }
+  };
+
+  const handleApprove = () => {
+    if (approveTask) {
+      approveTask('mod-3-writing', auditNote.trim() || 'Handwritten notes verified, legible, and compliance approved.');
+      showToast('Handwriting verified and approved!');
+      setAuditNote('');
+    }
+  };
+
+  const handleFlag = () => {
+    if (flagTask) {
+      flagTask('mod-3-writing', auditNote.trim() || 'Handwriting illegible or incomplete notebook pages.');
+      showToast('Handwriting rejected. Candidate notified to rewrite.');
+      setAuditNote('');
+    }
+  };
 
   const writingTask = tasks.find(t => t.id === 'mod-3-writing') || {
     id: 'mod-3-writing',
@@ -152,12 +195,20 @@ export const AdminModule3Page = () => {
   const photosList = Array.isArray(writingTask.photos) ? writingTask.photos : [];
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto font-['Plus_Jakarta_Sans',sans-serif]">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto font-sans">
       {notifications?.length > 0 && (
         <CyberNotificationPopup 
           notifications={notifications} 
           onCheckTask={checkTaskFromNotification} 
         />
+      )}
+
+      {/* Floating Action Toast */}
+      {toastMessage && (
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-xl bg-slate-900 border border-teal-500/40 text-teal-300 shadow-2xl animate-in slide-in-from-bottom-5">
+          <Sparkles className="w-4 h-4 text-teal-400 shrink-0" />
+          <span className="text-sm font-medium">{toastMessage}</span>
+        </div>
       )}
 
       {/* Image Lightbox Modal */}
@@ -197,6 +248,13 @@ export const AdminModule3Page = () => {
         subtitle="Manage daily pen-and-paper writing topics synthesized dynamically by Gemini AI. Inspect submitted handwritten photo sheets and record compliance verdicts."
         actions={
           <div className="flex items-center space-x-2">
+            <Button
+              variant="secondary"
+              icon={<RotateCcw className="w-3.5 h-3.5" />}
+              onClick={handleResetWritingTask}
+            >
+              Reset Task
+            </Button>
             <button
               type="button"
               onClick={handleGenerateFreshTopic}
@@ -214,28 +272,33 @@ export const AdminModule3Page = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           label="Active Daily Topic"
-          value={activeTopic.title.split(':')[0]}
-          subtext={activeTopic.category}
+          value={
+            <span className="text-lg font-bold truncate block text-white" title={activeTopic.title}>
+              {activeTopic.title.split(':')[0]}
+            </span>
+          }
+          subtext={activeTopic.category || 'Backend Development'}
           icon={<BookOpen className="w-4 h-4 text-teal-400" />}
         />
         <StatCard
-          label="Time Window (Synced with Mod 2)"
-          value={timeStatus?.isActive ? '7 PM – 10 PM Active' : 'Locked'}
-          subtext={timeStatus?.isActive ? '7:00 PM – 10:00 PM Active' : `Opens at 7:00 PM (${timeStatus?.countdownOpen || '00:00:00'})`}
+          label="Time Window (Module 2 Synced)"
+          value={timeStatus?.isActive ? 'Active (7–10 PM)' : 'Locked'}
+          subtext={timeStatus?.isActive ? 'Evening handwriting window open' : `Opens at 19:00 IST (${timeStatus?.countdownOpen || 'Off-Hours'})`}
           variant={timeStatus?.isActive ? 'success' : 'warning'}
           icon={<Clock className="w-4 h-4 text-amber-400" />}
         />
         <StatCard
           label="Submitted Photo Sheets"
           value={`${photosList.length} Uploaded`}
-          subtext="Handwritten notebook photos"
+          subtext={photosList.length > 0 ? 'Candidate uploaded photos' : 'Awaiting physical sheets'}
           icon={<ImageIcon className="w-4 h-4 text-cyan-400" />}
+          variant={photosList.length > 0 ? 'success' : 'default'}
         />
         <StatCard
-          label="Module Status"
-          value={writingTask.status || 'PENDING'}
-          subtext={writingTask.auditorVerdict ? `Verdict: ${writingTask.auditorVerdict}` : 'Pending supervisor audit'}
-          variant={writingTask.status === 'VERIFIED' ? 'success' : writingTask.status === 'FLAGGED' ? 'danger' : 'default'}
+          label="Module Compliance Status"
+          value={writingTask.status === 'VERIFIED' ? 'Verified' : writingTask.status === 'FLAGGED' ? 'Flagged' : photosList.length > 0 ? 'Under Review' : 'Pending'}
+          subtext={writingTask.auditorVerdict ? `Verdict: ${writingTask.auditorVerdict}` : photosList.length > 0 ? 'Photos ready for audit' : 'Pending candidate submission'}
+          variant={writingTask.status === 'VERIFIED' ? 'success' : writingTask.status === 'FLAGGED' ? 'danger' : photosList.length > 0 ? 'warning' : 'default'}
           icon={<ShieldCheck className="w-4 h-4" />}
         />
       </div>
@@ -420,41 +483,55 @@ export const AdminModule3Page = () => {
                 ))}
               </div>
             ) : (
-              <div className="rounded-xl bg-slate-950 border border-white/[0.08] p-8 text-center text-slate-500 py-16 flex flex-col items-center justify-center">
+              <div className="rounded-xl bg-slate-950 border border-white/[0.08] p-8 text-center text-slate-500 py-12 flex flex-col items-center justify-center">
                 <ImageIcon className="w-10 h-10 text-slate-600 mb-2" />
                 <p className="font-semibold text-slate-400">No handwritten photos uploaded yet</p>
                 <p className="text-[11px] text-slate-500 mt-1 max-w-xs">
                   When the candidate photographs and uploads their handwritten notebook pages, they will appear here for visual audit.
                 </p>
+                <button
+                  type="button"
+                  onClick={handleSimulatePhotoUpload}
+                  className="mt-4 px-3.5 py-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/25 text-cyan-300 text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>Simulate Candidate Photo Upload (Test Flow)</span>
+                </button>
               </div>
             )}
 
             {/* Auditor Verdict Action Bar */}
-            <div className="pt-4 border-t border-white/[0.06] flex flex-col sm:flex-row items-center justify-between gap-3">
-              <div className="text-xs text-slate-400">
-                Auditor Action: Inspect handwriting legibility & completeness against the 10 points.
-              </div>
+            <div className="pt-4 border-t border-white/[0.06] space-y-3">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                <input
+                  type="text"
+                  placeholder="Supervisor audit notes / legibility feedback..."
+                  value={auditNote}
+                  onChange={(e) => setAuditNote(e.target.value)}
+                  className="flex-1 px-3 py-2 text-xs rounded-xl bg-slate-950 border border-white/[0.1] text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
+                />
 
-              <div className="flex items-center space-x-2 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => approveTask('mod-3-writing', 'Handwritten notes verified, legible, and compliance approved.')}
-                  disabled={photosList.length === 0}
-                  className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center justify-center space-x-1.5 transition-all cursor-pointer shadow-sm"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Approve Handwriting</span>
-                </button>
+                <div className="flex items-center space-x-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleFlag}
+                    disabled={photosList.length === 0}
+                    className="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-40 disabled:cursor-not-allowed text-rose-300 border border-rose-500/30 text-xs font-bold flex items-center justify-center space-x-1.5 transition-all cursor-pointer"
+                  >
+                    <XCircle className="w-3.5 h-3.5" />
+                    <span>Request Rewrite</span>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => flagTask('mod-3-writing', 'Handwriting illegible or incomplete notebook pages.')}
-                  disabled={photosList.length === 0}
-                  className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-40 disabled:cursor-not-allowed text-rose-300 border border-rose-500/30 text-xs font-bold flex items-center justify-center space-x-1.5 transition-all cursor-pointer"
-                >
-                  <XCircle className="w-3.5 h-3.5" />
-                  <span>Request Rewrite</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={handleApprove}
+                    disabled={photosList.length === 0}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center justify-center space-x-1.5 transition-all cursor-pointer shadow-sm"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Approve Handwriting</span>
+                  </button>
+                </div>
               </div>
             </div>
 
