@@ -1,18 +1,18 @@
 import React, { useState, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { 
-  Archive, 
-  Calendar, 
-  Clock, 
-  Camera, 
-  CheckCircle2, 
-  Trash2, 
-  Copy, 
-  Check, 
-  Search, 
-  Maximize2, 
-  X, 
-  Download, 
+import {
+  Archive,
+  Calendar,
+  Clock,
+  Camera,
+  CheckCircle2,
+  Trash2,
+  Copy,
+  Check,
+  Search,
+  Maximize2,
+  X,
+  Download,
   RotateCcw,
   Sparkles,
   Activity,
@@ -32,11 +32,11 @@ import { useForensics } from '../context/ForensicContext';
 
 export const DailyArchivePage = () => {
   const navigate = useNavigate();
-  const { 
-    archive, 
-    deleteArchivedItem, 
-    clearArchive, 
-    triggerRedLockdown 
+  const {
+    archive,
+    deleteArchivedItem,
+    clearArchive,
+    triggerRedLockdown
   } = useForensics();
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -226,11 +226,11 @@ export const DailyArchivePage = () => {
       // Search query
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase();
-        const textMatch = item.submissionText?.toLowerCase().includes(query);
+        const textMatch = item.submissionText?.toLowerCase().includes(query) || item.ocrData?.text?.toLowerCase().includes(query);
         const titleMatch = item.taskTitle?.toLowerCase().includes(query);
         const notesMatch = item.auditorNotes?.toLowerCase().includes(query);
         const dateMatch = item.formattedDate?.toLowerCase().includes(query);
-        const streakMatch = item.ocrData?.streakDetected?.toLowerCase().includes(query);
+        const streakMatch = (item.streakDetected || item.ocrData?.streakDetected || '').toLowerCase().includes(query);
         const deviceMatch = item.exifData?.deviceModel?.toLowerCase().includes(query);
         const quizMatch = (item.type === 'english_quiz' || item.quizScore !== undefined) && ('english'.includes(query) || 'quiz'.includes(query) || 'assessment'.includes(query));
         const techMatch = (item.type === 'tech_hardware' || item.taskId === 'mod-4-techhardware') && ('developer'.includes(query) || 'terminal'.includes(query) || 'git'.includes(query) || 'hardware'.includes(query));
@@ -272,34 +272,34 @@ export const DailyArchivePage = () => {
 
       <PageHeader
         title="Daily Submission Archive"
-        subtitle="Every approved task is archived here with full text, camera EXIF, OCR streak, and approval notes."
+        subtitle="Search approved work, scores, uploaded pages, and supervisor feedback."
         badge={
           <div className="flex items-center gap-2 mb-2">
-            <Badge variant="success"><Archive className="w-3 h-3 mr-1" />Permanent Compliance Ledger</Badge>
-            <span className="text-xs text-slate-400">Subject: Brother</span>
+            <Badge variant="success"><Archive className="w-3 h-3 mr-1" />Approved work Ledger</Badge>
+            <span className="text-xs text-content-secondary">Subject: Brother</span>
           </div>
         }
         actions={
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-center shrink-0">
             <div className="p-3 rounded-xl bg-surface-card border border-surface-border">
-              <div className="text-[10px] uppercase text-slate-500 font-semibold">Total Approved</div>
-              <div className="text-xl font-bold text-emerald-400 mt-0.5">{archive.length}</div>
+              <div className="text-[11px] uppercase text-content-muted font-semibold">Total Approved</div>
+              <div className="text-xl font-bold text-status-success mt-0.5">{archive.length}</div>
             </div>
             <div className="p-3 rounded-xl bg-surface-card border border-surface-border">
-              <div className="text-[10px] uppercase text-slate-500 font-semibold">Days Logged</div>
-              <div className="text-xl font-bold text-cyan-400 mt-0.5">{totalDaysCount}</div>
+              <div className="text-[11px] uppercase text-content-muted font-semibold">Days Logged</div>
+              <div className="text-xl font-bold text-accent mt-0.5">{totalDaysCount}</div>
             </div>
             <div className="p-3 rounded-xl bg-surface-card border border-surface-border">
-              <div className="text-[10px] uppercase text-slate-500 font-semibold">Keyboard</div>
-              <div className="text-xl font-bold text-cyan-400 mt-0.5">{keyboardCount}</div>
+              <div className="text-[11px] uppercase text-content-muted font-semibold">Keyboard</div>
+              <div className="text-xl font-bold text-accent mt-0.5">{keyboardCount}</div>
             </div>
             <div className="p-3 rounded-xl bg-surface-card border border-surface-border">
-              <div className="text-[10px] uppercase text-slate-500 font-semibold">English Quest</div>
-              <div className="text-xl font-bold text-amber-400 mt-0.5">{duolingoCount}</div>
+              <div className="text-[11px] uppercase text-content-muted font-semibold">English Quest</div>
+              <div className="text-xl font-bold text-status-warning mt-0.5">{duolingoCount}</div>
             </div>
             <div className="p-3 rounded-xl bg-surface-card border border-surface-border">
-              <div className="text-[10px] uppercase text-slate-500 font-semibold">Writing &amp; OS</div>
-              <div className="text-xl font-bold text-purple-400 mt-0.5">{writingCount + techHardwareCount}</div>
+              <div className="text-[11px] uppercase text-content-muted font-semibold">Writing &amp; OS</div>
+              <div className="text-xl font-bold text-status-review mt-0.5">{writingCount + techHardwareCount}</div>
             </div>
           </div>
         }
@@ -309,30 +309,30 @@ export const DailyArchivePage = () => {
       {/* TODAY'S 4-MODULES COMPLETE HERO BUTTON BANNER                 */}
       {/* ============================================================= */}
       {todaySummary && (todaySummary.isAllDone || todaySummary.isAllThreeDone) && (
-        <div className="p-5 rounded-2xl border border-emerald-500/40 bg-gradient-to-r from-emerald-950/40 via-slate-900 to-emerald-950/20 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4 animate-in fade-in slide-in-from-top-2">
+        <div className="p-5 rounded-2xl border border-status-success/25 bg-gradient-to-r from-status-success/10 via-surface-card to-status-success/10 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4 animate-in fade-in slide-in-from-top-2">
           <div className="flex items-center space-x-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0 shadow-[0_0_25px_rgba(16,185,129,0.35)]">
+            <div className="w-12 h-12 rounded-2xl bg-status-success/10 border border-status-success/25 flex items-center justify-center text-status-success shrink-0 shadow-card">
               <Trophy className="w-6 h-6 animate-pulse" />
             </div>
             <div className="space-y-1">
               <div className="flex items-center space-x-2">
-                <span className="px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-emerald-500 text-slate-950 flex items-center space-x-1">
-                  <CheckCircle2 className="w-3 h-3 text-slate-950" />
+                <span className="px-2.5 py-0.5 rounded-md text-[11px] font-bold uppercase tracking-wider crm-approve flex items-center space-x-1">
+                  <CheckCircle2 className="w-3 h-3 text-accent-on" />
                   <span>ALL 4 DISCIPLINES COMPLETE TODAY</span>
                 </span>
-                <span className="text-xs text-slate-400 font-mono">{todaySummary.displayDate}</span>
+                <span className="text-xs text-content-secondary font-mono">{todaySummary.displayDate}</span>
               </div>
-              <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
+              <h2 className="text-base sm:text-lg font-bold text-content-primary tracking-tight">
                 All 4 Modules Verified &amp; Preserved in Compliance Ledger
               </h2>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                <span className="text-cyan-400 font-medium">✓ Module 1: Keyboard</span>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-content-secondary">
+                <span className="text-accent font-medium">✓ Module 1: Keyboard</span>
                 <span>•</span>
-                <span className="text-amber-400 font-medium">✓ Module 2: English</span>
+                <span className="text-status-warning font-medium">✓ Module 2: English</span>
                 <span>•</span>
-                <span className="text-teal-400 font-medium">✓ Module 3: Writing</span>
+                <span className="text-status-success font-medium">✓ Module 3: Writing</span>
                 <span>•</span>
-                <span className="text-purple-400 font-medium">✓ Module 4: Developer OS</span>
+                <span className="text-status-review font-medium">✓ Module 4: Developer OS</span>
               </div>
             </div>
           </div>
@@ -340,10 +340,10 @@ export const DailyArchivePage = () => {
           <button
             type="button"
             onClick={() => handleSelectDate(todayKey)}
-            className={`px-5 py-3 rounded-xl font-bold text-xs flex items-center justify-center space-x-2 transition-all shadow-md shrink-0 cursor-pointer ${
+            className={`crm-control px-5 py-3 font-bold text-xs flex items-center justify-center space-x-2 transition-all shadow-card shrink-0 cursor-pointer ${
               selectedDateFilter === todayKey
-                ? 'bg-emerald-500 text-slate-950 ring-2 ring-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.5)]'
-                : 'bg-emerald-500/20 hover:bg-emerald-500 text-emerald-300 hover:text-slate-950 border border-emerald-500/40'
+                ? 'crm-approve ring-2 ring-emerald-300 shadow-card'
+                : 'bg-status-success/10 hover:bg-emerald-700 text-status-success hover:text-accent-on border border-status-success/25'
             }`}
             title="Click to view all modules completed today"
           >
@@ -357,12 +357,12 @@ export const DailyArchivePage = () => {
       {/* FIND BY DATE BUTTONS TOOLBAR (1-CLICK PER RECORDED DAY)       */}
       {/* ============================================================= */}
       {dateSummaries.length > 0 && (
-        <div className="p-4 rounded-2xl bg-surface-card border border-surface-border space-y-2.5 shadow-md ">
+        <div className="p-4 rounded-2xl bg-surface-card border border-surface-border space-y-2.5 shadow-card ">
           <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-2 text-xs font-bold text-slate-200">
-              <Calendar className="w-4 h-4 text-cyan-400" />
+            <div className="flex items-center space-x-2 text-xs font-bold text-content-primary">
+              <Calendar className="w-4 h-4 text-accent" />
               <span>Find By Date</span>
-              <span className="text-[11px] text-slate-400 font-normal">
+              <span className="text-[11px] text-content-secondary font-normal">
                 ({dateSummaries.length} {dateSummaries.length === 1 ? 'date recorded' : 'dates recorded'} • click any date to filter)
               </span>
             </div>
@@ -371,7 +371,7 @@ export const DailyArchivePage = () => {
               <button
                 type="button"
                 onClick={() => handleSelectDate('ALL')}
-                className="text-xs text-cyan-400 hover:text-cyan-300 flex items-center space-x-1 font-semibold transition-colors"
+                className="crm-control text-xs text-accent hover:text-accent flex items-center space-x-1 font-semibold transition-colors"
               >
                 <span>Clear Date Filter</span>
                 <X className="w-3.5 h-3.5" />
@@ -384,15 +384,15 @@ export const DailyArchivePage = () => {
             <button
               type="button"
               onClick={() => handleSelectDate('ALL')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition-all border ${
+              className={`crm-control px-3 py-1.5 text-xs font-semibold flex items-center space-x-1.5 transition-all border ${
                 selectedDateFilter === 'ALL'
-                  ? 'bg-cyan-500 text-slate-950 border-cyan-400 shadow-sm'
-                  : 'bg-[rgba(255,255,255,0.02)] text-slate-400 border-surface-border hover:text-slate-200 hover:bg-slate-800'
+                  ? 'crm-primary border-accent shadow-sm'
+                  : 'bg-surface-elevated text-content-secondary border-surface-border hover:text-content-primary hover:bg-accent-muted'
               }`}
             >
               <span>All Dates</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                selectedDateFilter === 'ALL' ? 'bg-[rgba(255,255,255,0.02)] text-cyan-400' : 'bg-slate-800 text-slate-400'
+              <span className={`px-1.5 py-0.2 rounded-full text-[11px] font-bold ${
+                selectedDateFilter === 'ALL' ? 'bg-surface-elevated text-accent' : 'bg-surface-inset text-content-secondary'
               }`}>
                 {archive.length}
               </span>
@@ -406,30 +406,30 @@ export const DailyArchivePage = () => {
                   key={day.dateKey}
                   type="button"
                   onClick={() => handleSelectDate(day.dateKey)}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center space-x-2 transition-all border ${
+                  className={`crm-control px-3.5 py-1.5 text-xs font-semibold flex items-center space-x-2 transition-all border ${
                     isSelected
                       ? day.isAllThreeDone
-                        ? 'bg-emerald-500 text-slate-950 border-emerald-400 ring-2 ring-emerald-300 shadow-md'
-                        : 'bg-cyan-500 text-slate-950 border-cyan-400 ring-2 ring-cyan-300 shadow-md'
+                        ? 'crm-approve border-emerald-400 ring-2 ring-emerald-300 shadow-card'
+                        : 'crm-primary border-accent ring-2 ring-accent shadow-card'
                       : day.isAllThreeDone
-                      ? 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-sm'
-                      : 'bg-[rgba(255,255,255,0.02)] hover:bg-surface-card text-slate-300 border-surface-border'
+                      ? 'bg-status-success/10 hover:bg-status-success/15 text-status-success border-status-success/25 shadow-sm'
+                      : 'bg-surface-elevated hover:bg-surface-card text-content-secondary border-surface-border'
                   }`}
                   title={`Filter directly to ${day.displayDate}`}
                 >
                   <div className="flex items-center space-x-1.5">
                     {day.isAllThreeDone && (
-                      <CheckCircle2 className={`w-3.5 h-3.5 ${isSelected ? 'text-slate-950' : 'text-emerald-400'}`} />
+                      <CheckCircle2 className={`w-3.5 h-3.5 ${isSelected ? 'text-accent-on' : 'text-status-success'}`} />
                     )}
                     <span>{day.isToday ? 'Today' : day.displayDate}</span>
                   </div>
 
-                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${
+                  <span className={`px-1.5 py-0.2 rounded-full text-[11px] font-bold ${
                     isSelected
-                      ? 'bg-[rgba(255,255,255,0.02)] text-white'
+                      ? 'bg-white/20 text-accent-on'
                       : (day.isAllDone || day.isAllThreeDone)
-                      ? 'bg-emerald-500 text-slate-950'
-                      : 'bg-slate-800 text-slate-400'
+                      ? 'crm-approve'
+                      : 'bg-surface-inset text-content-secondary'
                   }`}>
                     {(day.isAllDone || day.isAllThreeDone) ? '4/4 DONE ✓' : `${day.completedCount}/4`}
                   </span>
@@ -442,21 +442,21 @@ export const DailyArchivePage = () => {
 
       {/* Filter & Action Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface-card p-4 rounded-2xl border border-surface-border">
-        
+
         {/* Search Bar */}
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-content-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search by date, typed text, streak, camera, or notes..."
-            className="w-full bg-[rgba(255,255,255,0.02)] border border-surface-border rounded-xl pl-9 pr-3.5 py-2 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-cyan-500 transition-colors"
+            className="crm-search w-full border border-surface-border pl-9 pr-3.5 py-2 text-xs text-content-primary placeholder:text-content-secondary focus-visible:outline-accent focus:border-accent transition-colors"
           />
           {searchQuery && (
             <button
               onClick={() => setSearchQuery('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white text-xs"
+              className="crm-control absolute right-3 top-1/2 -translate-y-1/2 text-content-muted hover:text-content-primary text-xs"
             >
               ✕
             </button>
@@ -475,10 +475,10 @@ export const DailyArchivePage = () => {
             <button
               key={tab.key}
               onClick={() => setFilterType(tab.key)}
-              className={`px-3 py-1.5 rounded-lg font-medium transition-all ${
+              className={`crm-control px-3 py-1.5 font-medium transition-all ${
                 filterType === tab.key
-                  ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                  ? 'bg-accent/10 text-accent border border-accent-border'
+                  : 'text-content-secondary hover:text-content-primary hover:bg-accent-muted'
               }`}
             >
               {tab.label}
@@ -499,9 +499,9 @@ export const DailyArchivePage = () => {
                 }
               }}
               title="Expand or collapse all recorded days"
-              className="flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-[rgba(255,255,255,0.02)] hover:bg-slate-800 border border-surface-border text-xs font-semibold text-slate-300 hover:text-white transition-all shadow-sm"
+              className="crm-control flex items-center space-x-1.5 px-3 py-2 bg-surface-elevated hover:bg-accent-muted border border-surface-border text-xs font-semibold text-content-secondary hover:text-content-primary transition-all shadow-sm"
             >
-              <Layers className="w-3.5 h-3.5 text-cyan-400" />
+              <Layers className="w-3.5 h-3.5 text-accent" />
               <span>{Object.keys(groupedByDate).some(k => !isDateExpanded(k)) ? 'Expand All' : 'Collapse All'}</span>
             </button>
           )}
@@ -509,9 +509,9 @@ export const DailyArchivePage = () => {
           <button
             onClick={handleExportJSON}
             title="Download complete archive as JSON report"
-            className="flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-[rgba(255,255,255,0.02)] hover:bg-slate-800 border border-surface-border text-xs font-semibold text-slate-300 hover:text-white transition-all shadow-sm"
+            className="crm-control flex items-center space-x-1.5 px-3 py-2 bg-surface-elevated hover:bg-accent-muted border border-surface-border text-xs font-semibold text-content-secondary hover:text-content-primary transition-all shadow-sm"
           >
-            <Download className="w-3.5 h-3.5 text-cyan-400" />
+            <Download className="w-3.5 h-3.5 text-accent" />
             <span>Export JSON</span>
           </button>
 
@@ -520,13 +520,13 @@ export const DailyArchivePage = () => {
               <div className="flex items-center space-x-1.5 animate-in fade-in">
                 <button
                   onClick={handleClearAll}
-                  className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-sm"
+                  className="crm-control px-2.5 py-1.5 crm-destructive text-xs font-bold shadow-sm"
                 >
                   Yes, Clear
                 </button>
                 <button
                   onClick={() => setShowClearConfirm(false)}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium border border-surface-border"
+                  className="crm-control px-2.5 py-1.5 bg-surface-inset hover:bg-accent-muted text-content-secondary text-xs font-medium border border-surface-border"
                 >
                   Cancel
                 </button>
@@ -535,9 +535,9 @@ export const DailyArchivePage = () => {
               <button
                 onClick={() => setShowClearConfirm(true)}
                 title="Permanently clear all archive entries"
-                className="flex items-center space-x-1 px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-xs font-semibold transition-all"
+                className="crm-control flex items-center space-x-1 px-3 py-2 bg-status-danger/10 hover:bg-status-danger/15 border border-status-danger/25 text-status-danger text-xs font-semibold transition-all"
               >
-                <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+                <Trash2 className="w-3.5 h-3.5 text-status-danger" />
                 <span>Clear</span>
               </button>
             )
@@ -548,31 +548,31 @@ export const DailyArchivePage = () => {
       {/* Main Archive Content: Grouped by Date */}
       {archive.length === 0 ? (
         /* Empty State */
-        <div className="p-12 text-center rounded-2xl border border-surface-border bg-surface-card text-slate-400 space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-slate-800/60 border border-surface-border flex items-center justify-center mx-auto text-slate-500">
-            <Archive className="w-8 h-8 text-slate-400" />
+        <div className="p-12 text-center rounded-2xl border border-surface-border bg-surface-card text-content-secondary space-y-4">
+          <div className="w-16 h-16 rounded-2xl bg-surface-inset border border-surface-border flex items-center justify-center mx-auto text-content-muted">
+            <Archive className="w-8 h-8 text-content-secondary" />
           </div>
           <div className="space-y-1.5 max-w-md mx-auto">
-            <h3 className="text-base font-bold text-white">Your Daily Archive is Empty</h3>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              When your brother submits his daily tasks and you click <strong className="text-cyan-400">"Approve"</strong> in the Submissions Box, a permanent copy with all telemetry and photos is saved here automatically.
+            <h3 className="text-base font-bold text-content-primary">Your Daily Archive is Empty</h3>
+            <p className="text-xs text-content-secondary leading-relaxed">
+              When your brother submits his daily tasks and you click <strong className="text-accent">"Approve"</strong> in the Submissions Box, a permanent copy with all telemetry and photos is saved here automatically.
             </p>
           </div>
           <button
             onClick={() => navigate('/admin/submissions')}
-            className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs shadow-md transition-all"
+            className="crm-control inline-flex items-center space-x-2 px-4 py-2.5 crm-primary font-bold text-xs shadow-card transition-all"
           >
             <Inbox className="w-4 h-4" />
             <span>Go to Submissions Box</span>
           </button>
         </div>
       ) : Object.keys(groupedByDate).length === 0 ? (
-        <div className="p-10 text-center rounded-2xl border border-surface-border bg-surface-card text-slate-400">
-          <Search className="w-8 h-8 text-slate-600 mx-auto mb-2" />
-          <p className="text-sm font-medium text-slate-300">No archived submissions match your filter or search query.</p>
+        <div className="p-10 text-center rounded-2xl border border-surface-border bg-surface-card text-content-secondary">
+          <Search className="w-8 h-8 text-content-secondary mx-auto mb-2" />
+          <p className="text-sm font-medium text-content-secondary">No archived submissions match your filter or search query.</p>
           <button
             onClick={() => { setSearchQuery(''); setFilterType('ALL'); handleSelectDate('ALL'); }}
-            className="mt-3 text-xs text-cyan-400 hover:underline"
+            className="crm-control mt-3 text-xs text-accent hover:underline"
           >
             Reset filters
           </button>
@@ -595,48 +595,48 @@ export const DailyArchivePage = () => {
             return (
               <div
                 key={dateKey}
-                className={`rounded-2xl border transition-all duration-300 shadow-sm  overflow-hidden ${
+                className={`crm-card overflow-hidden ${
                   isComplete
-                    ? 'border-emerald-500/40 bg-surface-card hover:border-emerald-500/60'
+                    ? 'border-status-success/25 bg-surface-card hover:border-status-success/25'
                     : 'border-surface-border bg-surface-card hover:border-surface-border'
                 }`}
               >
                 {/* Consolidated Daily Card Header */}
-                <div className="p-5 sm:p-6 bg-gradient-to-r from-slate-900 via-slate-900/95 to-slate-950/90 border-b border-surface-border">
+                <div className="p-5 sm:p-6 bg-gradient-to-r from-surface-card via-surface-card to-surface-card border-b border-surface-border">
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    
+
                     {/* Left: Date info & Completion Status */}
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center gap-2.5">
-                        <div className="flex items-center space-x-2 text-cyan-400 font-extrabold text-base sm:text-lg tracking-tight">
-                          <Calendar className="w-5 h-5 text-cyan-400 shrink-0" />
+                        <div className="flex items-center space-x-2 text-accent font-bold text-base sm:text-lg tracking-tight">
+                          <Calendar className="w-5 h-5 text-accent shrink-0" />
                           <span>{group.displayDate}</span>
                         </div>
 
-                        <span className="px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 text-xs font-mono font-semibold">
+                        <span className="px-2.5 py-0.5 rounded-full bg-surface-inset text-content-secondary text-xs font-mono font-semibold">
                           {group.items.length} {group.items.length === 1 ? 'module' : 'modules'}
                         </span>
 
                         {dayMeta?.isToday && (
-                          <span className="px-2.5 py-0.5 rounded-md bg-cyan-500/20 text-cyan-300 text-[10px] font-black tracking-wider border border-cyan-500/30">
+                          <span className="px-2.5 py-0.5 rounded-md bg-accent/10 text-accent text-[11px] font-bold tracking-wider border border-accent-border">
                             TODAY
                           </span>
                         )}
 
                         {isComplete ? (
-                          <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-bold shadow-sm">
-                            <Trophy className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-status-success/10 border border-status-success/25 text-status-success text-xs font-bold shadow-sm">
+                            <Trophy className="w-3.5 h-3.5 text-status-success shrink-0" />
                             <span>ALL 4 MODULES VERIFIED ✓</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-semibold">
+                          <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-status-warning/10 border border-status-warning/25 text-status-warning text-xs font-semibold">
                             <span>{dayMeta?.completedCount || group.items.length} of 4 Modules Done</span>
                           </span>
                         )}
                       </div>
 
-                      <p className="text-xs text-slate-400">
-                        {isComplete 
+                      <p className="text-xs text-content-secondary">
+                        {isComplete
                           ? `All 4 required modules verified and preserved in compliance archive for ${group.displayDate}.`
                           : `Partial daily submission recorded for ${group.displayDate}.`}
                       </p>
@@ -647,12 +647,12 @@ export const DailyArchivePage = () => {
                       <button
                         type="button"
                         onClick={() => toggleDateExpanded(dateKey)}
-                        className={`px-4 py-2.5 rounded-xl font-extrabold text-xs flex items-center space-x-2 transition-all shadow-md active:scale-95 ${
+                        className={`crm-control px-4 py-2.5 font-bold text-xs flex items-center space-x-2 transition-all shadow-card active:scale-[0.98] ${
                           isExpanded
-                            ? 'bg-slate-800 hover:bg-slate-700 text-white border border-surface-border'
+                            ? 'bg-surface-inset hover:bg-accent-muted text-content-primary border border-surface-border'
                             : isComplete
-                            ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 ring-2 ring-emerald-300/30 shadow-[0_0_20px_rgba(16,185,129,0.35)]'
-                            : 'bg-cyan-500 hover:bg-cyan-400 text-slate-950 shadow-[0_0_20px_rgba(6,182,212,0.35)]'
+                            ? 'crm-approve ring-2 ring-emerald-300/30 shadow-card'
+                            : 'crm-primary shadow-card'
                         }`}
                         title={isExpanded ? `Hide ${group.displayDate} Submissions` : `View ${group.displayDate} Submissions`}
                       >
@@ -676,108 +676,108 @@ export const DailyArchivePage = () => {
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 mt-4 pt-4 border-t border-surface-border text-xs">
                     {/* Module 1 Glance */}
                     {keyboardItem ? (
-                      <div className="flex items-center space-x-2.5 p-2.5 rounded-xl bg-[rgba(255,255,255,0.02)] border border-surface-border">
-                        <div className="p-1.5 rounded-lg bg-cyan-500/10 text-cyan-400 shrink-0">
+                      <div className="flex items-center space-x-2.5 p-2.5 rounded-xl bg-surface-elevated border border-surface-border">
+                        <div className="p-1.5 rounded-lg bg-accent/10 text-accent shrink-0">
                           <Terminal className="w-4 h-4" />
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between">
-                            <span className="text-[11px] font-bold text-slate-300 truncate">Module 1: Keyboard</span>
-                            <span className="text-[10px] text-emerald-400 font-bold ml-1">DONE ✓</span>
+                            <span className="text-[11px] font-bold text-content-secondary truncate">Module 1: Keyboard</span>
+                            <span className="text-[11px] text-status-success font-bold ml-1">DONE ✓</span>
                           </div>
-                          <p className="text-[11px] text-cyan-300 font-mono truncate">
+                          <p className="text-[11px] text-accent font-mono truncate">
                             {keyboardItem.telemetry?.wpm ? `${keyboardItem.telemetry.wpm} WPM` : 'Verified'} • {keyboardItem.submissionText ? `${keyboardItem.submissionText.trim().split(/\s+/).length} words` : 'Attested'}
                           </p>
                         </div>
                       </div>
                     ) : (
-                      <div className="flex items-center space-x-2.5 p-2.5 rounded-xl bg-[rgba(255,255,255,0.02)] border border-surface-border opacity-50">
-                        <Terminal className="w-4 h-4 text-slate-600 shrink-0" />
+                      <div className="flex items-center space-x-2.5 p-2.5 rounded-xl bg-surface-elevated border border-surface-border opacity-50">
+                        <Terminal className="w-4 h-4 text-content-secondary shrink-0" />
                         <div className="min-w-0 flex-1">
-                          <span className="text-[11px] text-slate-500">Module 1: Keyboard</span>
-                          <p className="text-[10px] text-slate-600 font-mono">Not yet archived</p>
+                          <span className="text-[11px] text-content-muted">Module 1: Keyboard</span>
+                          <p className="text-[11px] text-content-secondary font-mono">Not yet archived</p>
                         </div>
                       </div>
                     )}
 
                     {/* Module 2 Glance */}
                     {duolingoItem ? (
-                      <div className="flex items-center space-x-2.5 p-2.5 rounded-xl bg-[rgba(255,255,255,0.02)] border border-surface-border">
-                        <div className="p-1.5 rounded-lg bg-amber-500/10 text-amber-400 shrink-0">
+                      <div className="flex items-center space-x-2.5 p-2.5 rounded-xl bg-surface-elevated border border-surface-border">
+                        <div className="p-1.5 rounded-lg bg-status-warning/10 text-status-warning shrink-0">
                           <Flame className="w-4 h-4" />
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between">
-                            <span className="text-[11px] font-bold text-slate-300 truncate">
+                            <span className="text-[11px] font-bold text-content-secondary truncate">
                               {duolingoItem.type === 'english_quiz' || duolingoItem.quizScore !== undefined ? 'Module 2: English Assessment' : 'Module 2: Duolingo'}
                             </span>
-                            <span className="text-[10px] text-emerald-400 font-bold ml-1">DONE ✓</span>
+                            <span className="text-[11px] text-status-success font-bold ml-1">DONE ✓</span>
                           </div>
-                          <p className="text-[11px] text-amber-300 font-mono truncate">
+                          <p className="text-[11px] text-status-warning font-mono truncate">
                             {duolingoItem.quizScore !== undefined
-                              ? `Score: ${duolingoItem.quizScore}/${duolingoItem.totalQuestions || duolingoItem.results?.length || 50} (${duolingoItem.percentage}%) • ${duolingoItem.xpEarned || '+30 XP'}`
-                              : `${duolingoItem.ocrData?.streakDetected || 'Streak Verified'} • ${duolingoItem.ocrData?.xpEarned || 'XP Logged'}`}
+                              ? `Score: ${duolingoItem.quizScore}/${duolingoItem.totalQuestions || duolingoItem.results?.length || '?'} (${duolingoItem.percentage}%) • ${duolingoItem.xpEarned ?? '0 XP'}`
+                              : `${duolingoItem.ocrData?.streakDetected || 'No streak recorded'} • ${duolingoItem.ocrData?.xpEarned || 'XP Logged'}`}
                           </p>
                         </div>
                       </div>
                     ) : (
-                      <div className="flex items-center space-x-2.5 p-2.5 rounded-xl bg-[rgba(255,255,255,0.02)] border border-surface-border opacity-50">
-                        <Flame className="w-4 h-4 text-slate-600 shrink-0" />
+                      <div className="flex items-center space-x-2.5 p-2.5 rounded-xl bg-surface-elevated border border-surface-border opacity-50">
+                        <Flame className="w-4 h-4 text-content-secondary shrink-0" />
                         <div className="min-w-0 flex-1">
-                          <span className="text-[11px] text-slate-500">Module 2: Duolingo / English</span>
-                          <p className="text-[10px] text-slate-600 font-mono">Not yet archived</p>
+                          <span className="text-[11px] text-content-muted">Module 2: Duolingo / English</span>
+                          <p className="text-[11px] text-content-secondary font-mono">Not yet archived</p>
                         </div>
                       </div>
                     )}
 
                     {/* Module 3 Glance */}
                     {writingItem ? (
-                      <div className="flex items-center space-x-2.5 p-2.5 rounded-xl bg-[rgba(255,255,255,0.02)] border border-surface-border">
-                        <div className="p-1.5 rounded-lg bg-teal-500/10 text-teal-400 shrink-0">
+                      <div className="flex items-center space-x-2.5 p-2.5 rounded-xl bg-surface-elevated border border-surface-border">
+                        <div className="p-1.5 rounded-lg bg-status-success/10 text-status-success shrink-0">
                           <Camera className="w-4 h-4" />
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between">
-                            <span className="text-[11px] font-bold text-slate-300 truncate">Module 3: Writing</span>
-                            <span className="text-[10px] text-emerald-400 font-bold ml-1">DONE ✓</span>
+                            <span className="text-[11px] font-bold text-content-secondary truncate">Module 3: Writing</span>
+                            <span className="text-[11px] text-status-success font-bold ml-1">DONE ✓</span>
                           </div>
-                          <p className="text-[11px] text-teal-300 font-mono truncate">
-                            {writingItem.exifData?.deviceModel ? `${writingItem.exifData.deviceModel}` : 'Photo Verified'} • EXIF Valid
+                          <p className="text-[11px] text-status-success font-mono truncate">
+                            {writingItem.exifData?.deviceModel ? `${writingItem.exifData.deviceModel}` : 'Camera unknown'}
                           </p>
                         </div>
                       </div>
                     ) : (
-                      <div className="flex items-center space-x-2.5 p-2.5 rounded-xl bg-[rgba(255,255,255,0.02)] border border-surface-border opacity-50">
-                        <Camera className="w-4 h-4 text-slate-600 shrink-0" />
+                      <div className="flex items-center space-x-2.5 p-2.5 rounded-xl bg-surface-elevated border border-surface-border opacity-50">
+                        <Camera className="w-4 h-4 text-content-secondary shrink-0" />
                         <div className="min-w-0 flex-1">
-                          <span className="text-[11px] text-slate-500">Module 3: Writing</span>
-                          <p className="text-[10px] text-slate-600 font-mono">Not yet archived</p>
+                          <span className="text-[11px] text-content-muted">Module 3: Writing</span>
+                          <p className="text-[11px] text-content-secondary font-mono">Not yet archived</p>
                         </div>
                       </div>
                     )}
 
                     {/* Module 4 Glance */}
                     {techHardwareItem ? (
-                      <div className="flex items-center space-x-2.5 p-2.5 rounded-xl bg-[rgba(255,255,255,0.02)] border border-surface-border">
-                        <div className="p-1.5 rounded-lg bg-purple-500/10 text-purple-400 shrink-0">
+                      <div className="flex items-center space-x-2.5 p-2.5 rounded-xl bg-surface-elevated border border-surface-border">
+                        <div className="p-1.5 rounded-lg bg-status-review/10 text-status-review shrink-0">
                           <Cpu className="w-4 h-4" />
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between">
-                            <span className="text-[11px] font-bold text-slate-300 truncate">Module 4: Developer OS</span>
-                            <span className="text-[10px] text-emerald-400 font-bold ml-1">DONE ✓</span>
+                            <span className="text-[11px] font-bold text-content-secondary truncate">Module 4: Developer OS</span>
+                            <span className="text-[11px] text-status-success font-bold ml-1">DONE ✓</span>
                           </div>
-                          <p className="text-[11px] text-purple-300 font-mono truncate">
-                            {techHardwareItem.tracksCleared ? `${techHardwareItem.tracksCleared}/5 Tracks Cleared` : '5 Tracks Mastered'} • Score: {techHardwareItem.score || '100%'}
+                          <p className="text-[11px] text-status-review font-mono truncate">
+                            {techHardwareItem.tracksCleared ?? 0}/5 tracks · {techHardwareItem.score ?? 'Unknown'}
                           </p>
                         </div>
                       </div>
                     ) : (
-                      <div className="flex items-center space-x-2.5 p-2.5 rounded-xl bg-[rgba(255,255,255,0.02)] border border-surface-border opacity-50">
-                        <Cpu className="w-4 h-4 text-slate-600 shrink-0" />
+                      <div className="flex items-center space-x-2.5 p-2.5 rounded-xl bg-surface-elevated border border-surface-border opacity-50">
+                        <Cpu className="w-4 h-4 text-content-secondary shrink-0" />
                         <div className="min-w-0 flex-1">
-                          <span className="text-[11px] text-slate-500">Module 4: Developer OS</span>
-                          <p className="text-[10px] text-slate-600 font-mono">Not yet archived</p>
+                          <span className="text-[11px] text-content-muted">Module 4: Developer OS</span>
+                          <p className="text-[11px] text-content-secondary font-mono">Not yet archived</p>
                         </div>
                       </div>
                     )}
@@ -786,13 +786,13 @@ export const DailyArchivePage = () => {
 
                 {/* Expanded Module Details Section: Revealed upon clicking Date Button */}
                 {isExpanded && (
-                  <div className="p-5 sm:p-6 space-y-6 bg-[rgba(255,255,255,0.02)] border-t border-surface-border animate-in fade-in duration-200">
-                    <div className="flex items-center justify-between text-xs text-slate-400 pb-2 border-b border-surface-border">
-                      <span className="font-bold text-white flex items-center space-x-2">
+                  <div className="p-5 sm:p-6 space-y-6 bg-surface-elevated border-t border-surface-border animate-in fade-in duration-200">
+                    <div className="flex items-center justify-between text-xs text-content-secondary pb-2 border-b border-surface-border">
+                      <span className="font-bold text-content-primary flex items-center space-x-2">
                         <span>Detailed Submissions for</span>
-                        <span className="text-cyan-400">{group.displayDate}</span>
+                        <span className="text-accent">{group.displayDate}</span>
                       </span>
-                      <span className="text-[11px] font-mono text-slate-500">
+                      <span className="text-[11px] font-mono text-content-muted">
                         Showing {orderedItems.length} verified {orderedItems.length === 1 ? 'module' : 'modules'}
                       </span>
                     </div>
@@ -801,19 +801,19 @@ export const DailyArchivePage = () => {
                       {orderedItems.map((item) => (
                         <div
                           key={item.id}
-                          className="rounded-xl border border-surface-border bg-surface-card p-4 sm:p-5 space-y-4 shadow-md hover:border-surface-border transition-all"
+                          className="crm-row rounded-xl border border-surface-border bg-surface-card p-4 sm:p-5 space-y-4 shadow-card hover:border-surface-border transition-all"
                         >
                           {/* Module Header */}
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-surface-border pb-3">
                             <div className="flex items-center space-x-3">
                               <div className={`p-2.5 rounded-xl border shrink-0 ${
                                 item.type === 'keyboard'
-                                  ? 'bg-cyan-500/10 border-cyan-500/20 text-cyan-400'
+                                  ? 'bg-accent/10 border-accent-border text-accent'
                                   : (item.type === 'image_ocr' || item.type === 'english_quiz' || item.taskId === 'mod-2-duolingo')
-                                  ? 'bg-amber-500/10 border-amber-500/20 text-amber-400'
+                                  ? 'bg-status-warning/10 border-status-warning/25 text-status-warning'
                                   : (item.type === 'tech_hardware' || item.taskId === 'mod-4-techhardware')
-                                  ? 'bg-purple-500/10 border-purple-500/20 text-purple-400'
-                                  : 'bg-teal-500/10 border-teal-500/20 text-teal-400'
+                                  ? 'bg-status-review/10 border-status-review/25 text-status-review'
+                                  : 'bg-status-success/10 border-status-success/25 text-status-success'
                               }`}>
                                 {item.type === 'keyboard' && <Terminal className="w-4 h-4" />}
                                 {(item.type === 'image_ocr' || item.type === 'english_quiz' || item.taskId === 'mod-2-duolingo') && <Flame className="w-4 h-4" />}
@@ -823,14 +823,14 @@ export const DailyArchivePage = () => {
 
                               <div>
                                 <div className="flex items-center space-x-2">
-                                  <h3 className="text-sm sm:text-base font-bold text-white tracking-tight">
+                                  <h3 className="text-sm sm:text-base font-bold text-content-primary tracking-tight">
                                     {item.taskTitle}
                                   </h3>
-                                  <span className="text-[10px] text-slate-400 bg-slate-800/70 px-2 py-0.5 rounded font-mono">
+                                  <span className="text-[11px] text-content-secondary bg-surface-inset px-2 py-0.5 rounded font-mono">
                                     {item.moduleName}
                                   </span>
                                 </div>
-                                <p className="text-xs text-slate-400 mt-0.5">
+                                <p className="text-xs text-content-secondary mt-0.5">
                                   Approved at {new Date(item.approvedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • Submitted at {new Date(item.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                                 </p>
                               </div>
@@ -843,7 +843,7 @@ export const DailyArchivePage = () => {
                               <button
                                 onClick={() => handleDeleteItem(item.id)}
                                 title="Delete this archive record"
-                                className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                                className="crm-control p-1.5 text-content-muted hover:text-status-danger hover:bg-status-danger/15 transition-colors"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -857,44 +857,44 @@ export const DailyArchivePage = () => {
                               <div className="space-y-3">
                                 {/* Metrics row */}
                                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                                  <div className="bg-[rgba(255,255,255,0.02)] p-2.5 rounded-xl border border-surface-border">
-                                    <span className="text-slate-500 text-[10px] block">Typing Speed</span>
-                                    <span className="text-cyan-400 font-bold text-sm">
+                                  <div className="bg-surface-elevated p-2.5 rounded-xl border border-surface-border">
+                                    <span className="text-content-muted text-[11px] block">Typing Speed</span>
+                                    <span className="text-accent font-bold text-sm">
                                       {item.telemetry?.wpm ? `${item.telemetry.wpm} WPM` : '--'}
                                     </span>
                                   </div>
-                                  <div className="bg-[rgba(255,255,255,0.02)] p-2.5 rounded-xl border border-surface-border">
-                                    <span className="text-slate-500 text-[10px] block">Total Words</span>
-                                    <span className="text-white font-bold text-sm">
+                                  <div className="bg-surface-elevated p-2.5 rounded-xl border border-surface-border">
+                                    <span className="text-content-muted text-[11px] block">Total Words</span>
+                                    <span className="text-content-primary font-bold text-sm">
                                       {item.submissionText ? `${item.submissionText.trim().split(/\s+/).length} words` : '0'}
                                     </span>
                                   </div>
-                                  <div className="bg-[rgba(255,255,255,0.02)] p-2.5 rounded-xl border border-surface-border">
-                                    <span className="text-slate-500 text-[10px] block">Active Writing Time</span>
-                                    <span className="text-teal-400 font-bold text-sm">
+                                  <div className="bg-surface-elevated p-2.5 rounded-xl border border-surface-border">
+                                    <span className="text-content-muted text-[11px] block">Active Writing Time</span>
+                                    <span className="text-status-success font-bold text-sm">
                                       {item.telemetry?.durationSec ? `${Math.floor(item.telemetry.durationSec / 60)}m ${item.telemetry.durationSec % 60}s` : '--'}
                                     </span>
                                   </div>
-                                  <div className="bg-[rgba(255,255,255,0.02)] p-2.5 rounded-xl border border-surface-border">
-                                    <span className="text-slate-500 text-[10px] block">Total Keystrokes</span>
-                                    <span className="text-slate-300 font-bold text-sm">
-                                      {item.telemetry?.totalKeystrokes || item.submissionText?.length || 0}
+                                  <div className="bg-surface-elevated p-2.5 rounded-xl border border-surface-border">
+                                    <span className="text-content-muted text-[11px] block">Total Keystrokes</span>
+                                    <span className="text-content-secondary font-bold text-sm">
+                                      {item.telemetry?.totalKeystrokes ?? '—'}
                                     </span>
                                   </div>
                                 </div>
 
                                 {/* Typed text */}
-                                <div className="bg-[rgba(255,255,255,0.02)] rounded-xl p-4 border border-surface-border space-y-2">
-                                  <div className="flex items-center justify-between text-xs text-slate-400 border-b border-surface-border pb-2">
-                                    <span>Archived Written Attestation:</span>
+                                <div className="bg-surface-elevated rounded-xl p-4 border border-surface-border space-y-2">
+                                  <div className="flex items-center justify-between text-xs text-content-secondary border-b border-surface-border pb-2">
+                                    <span>Submitted text</span>
                                     <button
                                       onClick={() => handleCopyText(item.id, item.submissionText)}
-                                      className="text-cyan-400 hover:text-cyan-300 flex items-center space-x-1 transition-colors font-medium"
+                                      className="crm-control text-accent hover:text-accent flex items-center space-x-1 transition-colors font-medium"
                                     >
                                       {copiedId === item.id ? (
                                         <>
-                                          <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                          <span className="text-emerald-400">Copied</span>
+                                          <Check className="w-3.5 h-3.5 text-status-success" />
+                                          <span className="text-status-success">Copied</span>
                                         </>
                                       ) : (
                                         <>
@@ -904,7 +904,7 @@ export const DailyArchivePage = () => {
                                       )}
                                     </button>
                                   </div>
-                                  <p className="text-xs sm:text-sm text-slate-200 leading-relaxed font-mono whitespace-pre-wrap max-h-56 overflow-y-auto select-text">
+                                  <p className="text-xs sm:text-sm text-content-primary leading-relaxed font-mono whitespace-pre-wrap max-h-56 overflow-y-auto select-text">
                                     {item.submissionText}
                                   </p>
                                 </div>
@@ -916,61 +916,61 @@ export const DailyArchivePage = () => {
                               <div className="space-y-3">
                                 {/* Metric pills row */}
                                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
-                                  <div className="bg-[rgba(255,255,255,0.02)] p-2.5 rounded-xl border border-surface-border">
-                                    <span className="text-slate-500 text-[10px] block">Assessment Score</span>
-                                    <span className="text-white font-bold text-sm">
-                                      {item.quizScore !== undefined ? `${item.quizScore} / ${item.totalQuestions || item.results?.length || 50}` : '--'}
+                                  <div className="bg-surface-elevated p-2.5 rounded-xl border border-surface-border">
+                                    <span className="text-content-muted text-[11px] block">Assessment Score</span>
+                                    <span className="text-content-primary font-bold text-sm">
+                                      {item.quizScore !== undefined ? `${item.quizScore} / ${item.totalQuestions || item.results?.length || '?'}` : '--'}
                                     </span>
                                   </div>
-                                  <div className="bg-[rgba(255,255,255,0.02)] p-2.5 rounded-xl border border-surface-border">
-                                    <span className="text-slate-500 text-[10px] block">Accuracy</span>
-                                    <span className="text-emerald-400 font-bold text-sm">
+                                  <div className="bg-surface-elevated p-2.5 rounded-xl border border-surface-border">
+                                    <span className="text-content-muted text-[11px] block">Accuracy</span>
+                                    <span className="text-status-success font-bold text-sm">
                                       {item.percentage !== undefined ? `${item.percentage}%` : '--'}
                                     </span>
                                   </div>
-                                  <div className="bg-[rgba(255,255,255,0.02)] p-2.5 rounded-xl border border-surface-border">
-                                    <span className="text-slate-500 text-[10px] block">XP Awarded</span>
-                                    <span className="text-amber-400 font-bold text-sm">
-                                      {item.xpEarned || '+30 XP'}
+                                  <div className="bg-surface-elevated p-2.5 rounded-xl border border-surface-border">
+                                    <span className="text-content-muted text-[11px] block">XP Awarded</span>
+                                    <span className="text-status-warning font-bold text-sm">
+                                      {item.xpEarned ?? '0 XP'}
                                     </span>
                                   </div>
-                                  <div className="bg-[rgba(255,255,255,0.02)] p-2.5 rounded-xl border border-surface-border">
-                                    <span className="text-slate-500 text-[10px] block">Avg Speed / Q</span>
-                                    <span className="text-cyan-400 font-bold text-sm">
+                                  <div className="bg-surface-elevated p-2.5 rounded-xl border border-surface-border">
+                                    <span className="text-content-muted text-[11px] block">Avg Speed / Q</span>
+                                    <span className="text-accent font-bold text-sm">
                                       {item.avgTimePerQuestionSec ? `${item.avgTimePerQuestionSec}s` : '--'}
                                     </span>
                                   </div>
-                                  <div className="bg-[rgba(255,255,255,0.02)] p-2.5 rounded-xl border border-surface-border">
-                                    <span className="text-slate-500 text-[10px] block">Cadence Integrity</span>
-                                    <span className="text-teal-400 font-bold text-sm">
-                                      {item.integrityScore !== undefined ? `${item.integrityScore}%` : '100%'}
+                                  <div className="bg-surface-elevated p-2.5 rounded-xl border border-surface-border">
+                                    <span className="text-content-muted text-[11px] block">Cadence Integrity</span>
+                                    <span className="text-status-success font-bold text-sm">
+                                      {item.integrityScore !== undefined ? `${item.integrityScore}%` : 'Unknown'}
                                     </span>
                                   </div>
                                 </div>
 
                                 {/* Assessment details box */}
-                                <div className="p-4 rounded-xl bg-[rgba(255,255,255,0.02)] border border-surface-border text-xs space-y-2.5">
+                                <div className="p-4 rounded-xl bg-surface-elevated border border-surface-border text-xs space-y-2.5">
                                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-surface-border pb-2.5">
                                     <div className="flex items-center space-x-2">
-                                      <span className="px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-400 font-mono font-bold text-[10px] border border-sky-500/20">
+                                      <span className="px-2 py-0.5 rounded-md bg-accent/10 text-accent font-mono font-bold text-[11px] border border-accent-border">
                                         WINDOWS 11 ASSESSMENT ENGINE
                                       </span>
-                                      <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 font-mono font-bold text-[10px] border border-emerald-500/20">
+                                      <span className="px-2 py-0.5 rounded-md bg-status-success/10 text-status-success font-mono font-bold text-[11px] border border-status-success/25">
                                         ⚡ INFINITE AI ENGINE
                                       </span>
-                                      <span className="text-slate-300 font-semibold">{item.ocrData?.lessonTitle || 'Beginner English & Computer Programming'}</span>
+                                      <span className="text-content-secondary font-semibold">{item.ocrData?.lessonTitle || 'Beginner English & Computer Programming'}</span>
                                     </div>
-                                    <span className="text-emerald-400 font-mono text-[11px] font-bold">
-                                      {item.ocrData?.streakDetected || 'ASSESSMENT CERTIFIED ARCHIVE'}
+                                    <span className="text-status-success font-mono text-[11px] font-bold">
+                                      {item.streakDetected || 'No streak recorded'}
                                     </span>
                                   </div>
 
                                   {/* Violations notice if any */}
                                   {item.violations?.length > 0 && (
-                                    <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[11px] space-y-1">
+                                    <div className="p-2.5 rounded-lg bg-status-warning/10 border border-status-warning/25 text-status-warning text-[11px] space-y-1">
                                       <span className="font-bold block">Cadence Telemetry Alerts:</span>
                                       {item.violations.map((v, i) => (
-                                        <p key={i} className="text-slate-400 font-mono">• {v}</p>
+                                        <p key={i} className="text-content-secondary font-mono">• {v}</p>
                                       ))}
                                     </div>
                                   )}
@@ -981,7 +981,7 @@ export const DailyArchivePage = () => {
                                       <button
                                         type="button"
                                         onClick={() => setExpandedQuestionsItemId(prev => prev === item.id ? null : item.id)}
-                                        className="text-xs text-cyan-400 hover:text-cyan-300 font-semibold flex items-center space-x-1.5 transition-colors pt-1"
+                                        className="crm-control text-xs text-accent hover:text-accent font-semibold flex items-center space-x-1.5 transition-colors pt-1"
                                       >
                                         <span>{expandedQuestionsItemId === item.id ? 'Hide Question Breakdown' : `View ${item.results.length} Archived Questions & Answers Breakdown`}</span>
                                         {expandedQuestionsItemId === item.id ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -992,38 +992,38 @@ export const DailyArchivePage = () => {
                                           {item.results.map((q, idx) => (
                                             <div key={idx} className="p-3 rounded-lg bg-surface-card border border-surface-border text-xs space-y-1.5">
                                               <div className="flex items-center justify-between">
-                                                <span className="text-slate-400 font-mono font-bold text-[10px]">
+                                                <span className="text-content-secondary font-mono font-bold text-[11px]">
                                                   Question #{idx + 1} • {q.category}
                                                 </span>
                                                 <div className="flex items-center space-x-2">
-                                                  <span className="text-[10px] text-slate-500 font-mono">{q.timeSpentSec}s response</span>
-                                                  <span className={`px-2 py-0.5 rounded font-bold text-[10px] ${
-                                                    q.isCorrect ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
+                                                  <span className="text-[11px] text-content-muted font-mono">{q.timeSpentSec}s response</span>
+                                                  <span className={`px-2 py-0.5 rounded font-bold text-[11px] ${
+                                                    q.isCorrect ? 'bg-status-success/10 text-status-success' : 'bg-status-danger/10 text-status-danger'
                                                   }`}>
                                                     {q.isCorrect ? 'CORRECT ✓' : 'INCORRECT ✕'}
                                                   </span>
                                                 </div>
                                               </div>
 
-                                              <p className="text-white font-medium">"{q.questionText}"</p>
+                                              <p className="text-content-primary font-medium">"{q.questionText}"</p>
 
                                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] pt-1">
-                                                <div className="p-2 rounded bg-[rgba(255,255,255,0.02)] border border-surface-border">
-                                                  <span className="text-slate-500 block text-[9px]">CANDIDATE ANSWER:</span>
-                                                  <span className={q.isCorrect ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>
+                                                <div className="p-2 rounded bg-surface-elevated border border-surface-border">
+                                                  <span className="text-content-muted block text-[11px]">CANDIDATE ANSWER:</span>
+                                                  <span className={q.isCorrect ? 'text-status-success font-semibold' : 'text-status-danger font-semibold'}>
                                                     {q.userSelectedText || '--'}
                                                   </span>
                                                 </div>
-                                                <div className="p-2 rounded bg-[rgba(255,255,255,0.02)] border border-surface-border">
-                                                  <span className="text-slate-500 block text-[9px]">TRUE SERVER KEY:</span>
-                                                  <span className="text-emerald-400 font-semibold">
+                                                <div className="p-2 rounded bg-surface-elevated border border-surface-border">
+                                                  <span className="text-content-muted block text-[11px]">TRUE SERVER KEY:</span>
+                                                  <span className="text-status-success font-semibold">
                                                     {q.correctAnswerText || '--'}
                                                   </span>
                                                 </div>
                                               </div>
 
                                               {q.explanation && (
-                                                <p className="text-[11px] text-slate-400 italic pt-0.5">
+                                                <p className="text-[11px] text-content-secondary italic pt-0.5">
                                                   Explanation: {q.explanation}
                                                 </p>
                                               )}
@@ -1037,29 +1037,29 @@ export const DailyArchivePage = () => {
 
                                 {/* Archived Real-Time Proctoring Camera Surveillance Dossier */}
                                 {item.proctorSnapshots?.length > 0 ? (
-                                  <div className="p-4 rounded-xl bg-[rgba(255,255,255,0.02)] border border-surface-border text-xs space-y-3">
+                                  <div className="p-4 rounded-xl bg-surface-elevated border border-surface-border text-xs space-y-3">
                                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-surface-border pb-2.5">
                                       <div className="flex items-center space-x-2">
-                                        <Camera className="w-4 h-4 text-rose-400" />
-                                        <span className="font-bold text-white">
+                                        <Camera className="w-4 h-4 text-status-danger" />
+                                        <span className="font-bold text-content-primary">
                                           Archived Proctor Surveillance Dossier ({item.proctorSnapshots.length} Frames Captured)
                                         </span>
                                       </div>
 
                                       <div className="flex items-center space-x-2">
                                         {item.cameraDevice && (
-                                          <span className="text-[10px] text-slate-400 font-mono bg-surface-card px-2 py-0.5 rounded border border-surface-border">
+                                          <span className="text-[11px] text-content-secondary font-mono bg-surface-card px-2 py-0.5 rounded border border-surface-border">
                                             {item.cameraDevice}
                                           </span>
                                         )}
-                                        <span className="text-[10px] text-emerald-400 font-mono font-bold bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
+                                        <span className="text-[11px] text-status-success font-mono font-bold bg-status-success/10 px-2.5 py-0.5 rounded-full border border-status-success/25">
                                           SURVEILLANCE ARCHIVED ✓
                                         </span>
                                       </div>
                                     </div>
 
-                                    <p className="text-[11px] text-slate-400">
-                                      Permanent biometric surveillance record from this date's assessment. Click any frame to zoom:
+                                    <p className="text-[11px] text-content-secondary">
+                                      Select a previously saved frame to enlarge it.
                                     </p>
 
                                     <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2.5 pt-1">
@@ -1067,7 +1067,7 @@ export const DailyArchivePage = () => {
                                         <div
                                           key={snap.id || idx}
                                           onClick={() => setZoomImage(snap.image)}
-                                          className="group relative rounded-xl border border-surface-border bg-surface-card overflow-hidden cursor-pointer hover:border-cyan-400/60 transition-all hover:scale-[1.03] shadow-sm"
+                                          className="group relative rounded-xl border border-surface-border bg-surface-card overflow-hidden cursor-pointer hover:border-accent-border transition-all hover:scale-[1.03] shadow-sm"
                                           title={`Click to zoom archived frame captured at ${snap.timeStr}`}
                                         >
                                           <img
@@ -1076,25 +1076,25 @@ export const DailyArchivePage = () => {
                                             className="w-full h-20 object-cover group-hover:opacity-90 transition-opacity"
                                           />
 
-                                          <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-cyan-300">
+                                          <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-accent-on">
                                             <Maximize2 className="w-4 h-4" />
                                           </div>
 
-                                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent p-1.5 text-[9px] font-mono text-cyan-300 flex items-center justify-between">
+                                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent p-1.5 text-[11px] font-mono text-accent-on flex items-center justify-between">
                                             <span>{snap.timeStr}</span>
-                                            <span className="text-[8px] text-slate-400">Q{snap.questionIndex || idx + 1}</span>
+                                            <span className="text-[11px] text-content-secondary">Q{snap.questionIndex || idx + 1}</span>
                                           </div>
                                         </div>
                                       ))}
                                     </div>
                                   </div>
                                 ) : (
-                                  <div className="p-3 rounded-xl bg-[rgba(255,255,255,0.02)] border border-surface-border text-xs text-slate-500 flex items-center justify-between">
+                                  <div className="p-3 rounded-xl bg-surface-elevated border border-surface-border text-xs text-content-muted flex items-center justify-between">
                                     <div className="flex items-center space-x-2">
-                                      <Camera className="w-3.5 h-3.5 text-slate-600" />
-                                      <span>Continuous candidate webcam surveillance verified for this assessment archive.</span>
+                                      <Camera className="w-3.5 h-3.5 text-content-secondary" />
+                                      <span>No camera frames stored for this assessment.</span>
                                     </div>
-                                    <span className="text-[10px] font-mono text-slate-600">Surveillance Attested</span>
+                                    <span className="text-[11px] font-mono text-content-secondary"></span>
                                   </div>
                                 )}
                               </div>
@@ -1103,43 +1103,43 @@ export const DailyArchivePage = () => {
                             {/* MODULE 2: LEGACY DUOLINGO SCREENSHOT ARCHIVED CONTENT */}
                             {item.type === 'image_ocr' && !item.quizScore && (
                               <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-                                <div 
-                                  className="md:col-span-4 relative rounded-xl border border-surface-border bg-[rgba(255,255,255,0.02)] overflow-hidden group cursor-pointer min-h-[160px] flex items-center justify-center"
+                                <div
+                                  className="md:col-span-4 relative rounded-xl border border-surface-border bg-surface-elevated overflow-hidden group cursor-pointer min-h-[160px] flex items-center justify-center"
                                   onClick={() => item.image && setZoomImage(item.image)}
                                 >
                                   {item.image ? (
                                     <>
-                                      <img 
-                                        src={item.image} 
+                                      <img
+                                        src={item.image}
                                         alt="Duolingo streak"
                                         className="w-full h-40 object-cover group-hover:scale-105 transition-transform duration-300"
                                       />
-                                      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center space-x-1.5 text-xs text-cyan-300 font-medium">
+                                      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center space-x-1.5 text-xs text-accent-on font-medium">
                                         <Maximize2 className="w-4 h-4" />
                                         <span>View Full Image</span>
                                       </div>
                                     </>
                                   ) : (
-                                    <div className="p-6 text-center text-slate-600 text-xs">No Image Available</div>
+                                    <div className="p-6 text-center text-content-secondary text-xs">No Image Available</div>
                                   )}
                                 </div>
 
-                                <div className="md:col-span-8 bg-[rgba(255,255,255,0.02)] p-4 rounded-xl border border-surface-border text-xs space-y-2.5">
+                                <div className="md:col-span-8 bg-surface-elevated p-4 rounded-xl border border-surface-border text-xs space-y-2.5">
                                   <div className="flex items-center justify-between border-b border-surface-border pb-2">
-                                    <span className="text-slate-400">Detected Streak:</span>
-                                    <span className="text-amber-400 font-bold text-sm">{item.ocrData?.streakDetected || '--'}</span>
+                                    <span className="text-content-secondary">Detected Streak:</span>
+                                    <span className="text-status-warning font-bold text-sm">{item.ocrData?.streakDetected || '--'}</span>
                                   </div>
                                   <div className="flex items-center justify-between border-b border-surface-border pb-2">
-                                    <span className="text-slate-400">XP Verified:</span>
-                                    <span className="text-white font-semibold">{item.ocrData?.xpEarned || '--'}</span>
+                                    <span className="text-content-secondary">XP Verified:</span>
+                                    <span className="text-content-primary font-semibold">{item.ocrData?.xpEarned || '--'}</span>
                                   </div>
                                   <div className="flex items-center justify-between border-b border-surface-border pb-2">
-                                    <span className="text-slate-400">Lesson Topic:</span>
-                                    <span className="text-slate-300">{item.ocrData?.lessonTitle || '--'}</span>
+                                    <span className="text-content-secondary">Lesson Topic:</span>
+                                    <span className="text-content-secondary">{item.ocrData?.lessonTitle || '--'}</span>
                                   </div>
                                   <div className="flex items-center justify-between">
-                                    <span className="text-slate-400">Duplicate Check:</span>
-                                    <span className="text-emerald-400 font-semibold">{item.hash?.matchStatus || 'CLEAR'}</span>
+                                    <span className="text-content-secondary">Duplicate Check:</span>
+                                    <span className="text-status-success font-semibold">{item.hash?.matchStatus || 'Unknown'}</span>
                                   </div>
                                 </div>
                               </div>
@@ -1151,11 +1151,11 @@ export const DailyArchivePage = () => {
                                 {item.images && Array.isArray(item.images) && item.images.length > 1 ? (
                                   <div className="md:col-span-5 space-y-2">
                                     <div className="flex items-center justify-between">
-                                      <span className="text-xs text-slate-300 font-semibold flex items-center space-x-1.5">
-                                        <Camera className="w-3.5 h-3.5 text-teal-400" />
+                                      <span className="text-xs text-content-secondary font-semibold flex items-center space-x-1.5">
+                                        <Camera className="w-3.5 h-3.5 text-status-success" />
                                         <span>Archived Pages ({item.images.length})</span>
                                       </span>
-                                      <span className="text-[10px] font-mono text-teal-400 bg-teal-500/10 px-2 py-0.5 rounded border border-teal-500/20">
+                                      <span className="text-[11px] font-mono text-status-success bg-status-success/10 px-2 py-0.5 rounded border border-status-success/25">
                                         {item.fileSize || `${item.images.length} Pages`}
                                       </span>
                                     </div>
@@ -1167,7 +1167,7 @@ export const DailyArchivePage = () => {
                                           <div
                                             key={slot.id || sIdx}
                                             onClick={() => slotImg && setZoomImage(slotImg)}
-                                            className="group relative rounded-xl border border-surface-border bg-[rgba(255,255,255,0.02)] overflow-hidden cursor-pointer h-24 hover:border-teal-400/60 transition-all hover:scale-[1.02] shadow-sm flex flex-col justify-end"
+                                            className="group relative rounded-xl border border-surface-border bg-surface-elevated overflow-hidden cursor-pointer h-24 hover:border-status-success/25 transition-all hover:scale-[1.02] shadow-sm flex flex-col justify-end"
                                             title={`Click to zoom Page ${pageNum}`}
                                           >
                                             {slotImg ? (
@@ -1177,71 +1177,71 @@ export const DailyArchivePage = () => {
                                                   alt={`Page ${pageNum}`}
                                                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 absolute inset-0"
                                                 />
-                                                <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-teal-300">
+                                                <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-accent-on">
                                                   <Maximize2 className="w-4 h-4" />
                                                 </div>
-                                                <div className="relative z-10 bg-black/80 px-2 py-0.5 flex items-center justify-between text-[9px] font-mono text-teal-300 border-t border-surface-border">
+                                                <div className="relative z-10 bg-black/80 px-2 py-0.5 flex items-center justify-between text-[11px] font-mono text-accent-on border-t border-surface-border">
                                                   <span>Page {pageNum}</span>
                                                 </div>
                                               </>
                                             ) : (
-                                              <div className="p-2 text-center text-slate-600 text-[10px]">Empty Slot</div>
+                                              <div className="p-2 text-center text-content-secondary text-[11px]">Empty Slot</div>
                                             )}
                                           </div>
                                         );
                                       })}
                                     </div>
-                                    <p className="text-[10px] text-slate-500 italic">Click any page to zoom.</p>
+                                    <p className="text-[11px] text-content-muted italic">Click any page to zoom.</p>
                                   </div>
                                 ) : (
-                                  <div 
-                                    className="md:col-span-4 relative rounded-xl border border-surface-border bg-[rgba(255,255,255,0.02)] overflow-hidden group cursor-pointer min-h-[160px] flex items-center justify-center"
+                                  <div
+                                    className="md:col-span-4 relative rounded-xl border border-surface-border bg-surface-elevated overflow-hidden group cursor-pointer min-h-[160px] flex items-center justify-center"
                                     onClick={() => item.image && setZoomImage(item.image)}
                                   >
                                     {item.image ? (
                                       <>
-                                        <img 
-                                          src={item.image} 
+                                        <img
+                                          src={item.image}
                                           alt="Handwritten notes"
                                           className="w-full h-40 object-cover group-hover:scale-105 transition-transform duration-300"
                                         />
-                                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center space-x-1.5 text-xs text-cyan-300 font-medium">
+                                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center space-x-1.5 text-xs text-accent-on font-medium">
                                           <Maximize2 className="w-4 h-4" />
                                           <span>View Full Image</span>
                                         </div>
                                       </>
                                     ) : (
-                                      <div className="p-6 text-center text-slate-600 text-xs">No Photo Available</div>
+                                      <div className="p-6 text-center text-content-secondary text-xs">No Photo Available</div>
                                     )}
                                   </div>
                                 )}
 
-                                <div className={`${item.images && Array.isArray(item.images) && item.images.length > 1 ? 'md:col-span-7' : 'md:col-span-8'} bg-[rgba(255,255,255,0.02)] p-4 rounded-xl border border-surface-border text-xs space-y-2.5`}>
+                                <div className={`${item.images && Array.isArray(item.images) && item.images.length > 1 ? 'md:col-span-7' : 'md:col-span-8'} bg-surface-elevated p-4 rounded-xl border border-surface-border text-xs space-y-2.5`}>
                                   {item.images && Array.isArray(item.images) && item.images.length > 1 && (
                                     <div className="flex items-center justify-between border-b border-surface-border pb-2">
-                                      <span className="text-slate-400">Total Uploaded Pages:</span>
-                                      <span className="text-teal-300 font-bold font-mono">
-                                        {item.images.length} Pages Verified ({item.fileSize || `${item.images.length * 2} MB`})
+                                      <span className="text-content-secondary">Total Uploaded Pages:</span>
+                                      <span className="text-status-success font-bold font-mono">
+                                        {item.images.length} pages ({item.fileSize || 'Unknown size'})
                                       </span>
                                     </div>
                                   )}
                                   <div className="flex items-center justify-between border-b border-surface-border pb-2">
-                                    <span className="text-slate-400">Camera Model:</span>
-                                    <span className="text-teal-300 font-semibold">
+                                    <span className="text-content-secondary">Camera Model:</span>
+                                    <span className="text-status-success font-semibold">
                                       {item.exifData?.deviceModel ? `${item.exifData.deviceMake || ''} ${item.exifData.deviceModel}` : '--'}
                                     </span>
                                   </div>
                                   <div className="flex items-center justify-between border-b border-surface-border pb-2">
-                                    <span className="text-slate-400">Date & Time Taken:</span>
-                                    <span className="text-white font-medium">{item.exifData?.dateTimeOriginal || '--'}</span>
+                                    <span className="text-content-secondary">Date & Time Taken:</span>
+                                    <span className="text-content-primary font-medium">{item.exifData?.dateTimeOriginal || '--'}</span>
                                   </div>
                                   <div className="flex items-center justify-between border-b border-surface-border pb-2">
-                                    <span className="text-slate-400">Sensor / Lens:</span>
-                                    <span className="text-slate-300">{item.exifData?.lens || '--'}</span>
+                                    <span className="text-content-secondary">Sensor / Lens:</span>
+                                    <span className="text-content-secondary">{item.exifData?.lens || '--'}</span>
                                   </div>
                                   <div className="flex items-center justify-between">
-                                    <span className="text-slate-400">Hash Match:</span>
-                                    <span className="text-emerald-400 font-semibold">{item.hash?.matchStatus || 'CLEAR'}</span>
+                                    <span className="text-content-secondary">Hash Match:</span>
+                                    <span className="text-status-success font-semibold">{item.hash?.matchStatus || 'Unknown'}</span>
                                   </div>
                                 </div>
                               </div>
@@ -1251,35 +1251,35 @@ export const DailyArchivePage = () => {
                             {(item.type === 'tech_hardware' || item.taskId === 'mod-4-techhardware') && (
                               <div className="space-y-4">
                                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                                  <div className="bg-[rgba(255,255,255,0.02)] p-3 rounded-xl border border-surface-border">
-                                    <div className="text-[10px] uppercase font-semibold text-slate-500">Tracks Cleared</div>
-                                    <div className="text-lg font-bold text-purple-400 mt-0.5">
-                                      {item.tracksCleared || 5} / 5 Mastered
+                                  <div className="bg-surface-elevated p-3 rounded-xl border border-surface-border">
+                                    <div className="text-[11px] uppercase font-semibold text-content-muted">Tracks Cleared</div>
+                                    <div className="text-lg font-bold text-status-review mt-0.5">
+                                      {item.tracksCleared ?? 0} / 5 Mastered
                                     </div>
                                   </div>
-                                  <div className="bg-[rgba(255,255,255,0.02)] p-3 rounded-xl border border-surface-border">
-                                    <div className="text-[10px] uppercase font-semibold text-slate-500">Curriculum Score</div>
-                                    <div className="text-lg font-bold text-emerald-400 mt-0.5">
-                                      {item.score || '100%'}
+                                  <div className="bg-surface-elevated p-3 rounded-xl border border-surface-border">
+                                    <div className="text-[11px] uppercase font-semibold text-content-muted">Curriculum Score</div>
+                                    <div className="text-lg font-bold text-status-success mt-0.5">
+                                      {item.score ?? 'Unknown'}
                                     </div>
                                   </div>
-                                  <div className="bg-[rgba(255,255,255,0.02)] p-3 rounded-xl border border-surface-border">
-                                    <div className="text-[10px] uppercase font-semibold text-slate-500">Status</div>
-                                    <div className="text-lg font-bold text-cyan-400 mt-0.5">
-                                      {item.telemetry?.verdict || 'VERIFIED'}
+                                  <div className="bg-surface-elevated p-3 rounded-xl border border-surface-border">
+                                    <div className="text-[11px] uppercase font-semibold text-content-muted">Status</div>
+                                    <div className="text-lg font-bold text-accent mt-0.5">
+                                      {item.auditorVerdict || 'Unknown'}
                                     </div>
                                   </div>
-                                  <div className="bg-[rgba(255,255,255,0.02)] p-3 rounded-xl border border-surface-border">
-                                    <div className="text-[10px] uppercase font-semibold text-slate-500">Target Track</div>
-                                    <div className="text-lg font-bold text-amber-400 mt-0.5 truncate">
-                                      {item.trackName || 'Full Discipline'}
+                                  <div className="bg-surface-elevated p-3 rounded-xl border border-surface-border">
+                                    <div className="text-[11px] uppercase font-semibold text-content-muted">Target Track</div>
+                                    <div className="text-lg font-bold text-status-warning mt-0.5 truncate">
+                                      {item.trackName || 'Unknown'}
                                     </div>
                                   </div>
                                 </div>
 
-                                <div className="bg-[rgba(255,255,255,0.02)] p-4 rounded-xl border border-surface-border space-y-3">
-                                  <div className="text-xs font-bold text-slate-300 flex items-center space-x-2">
-                                    <Cpu className="w-4 h-4 text-purple-400" />
+                                <div className="bg-surface-elevated p-4 rounded-xl border border-surface-border space-y-3">
+                                  <div className="text-xs font-bold text-content-secondary flex items-center space-x-2">
+                                    <Cpu className="w-4 h-4 text-status-review" />
                                     <span>OS &amp; Hardware Survival Verification Matrix</span>
                                   </div>
                                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
@@ -1290,9 +1290,9 @@ export const DailyArchivePage = () => {
                                       { name: '4. Crash Doctor', key: 'track4' },
                                       { name: '5. Git Factory', key: 'track5' },
                                     ].map((tr, idx) => (
-                                      <div key={idx} className="p-2.5 rounded-lg bg-surface-card border border-purple-500/20 text-center">
-                                        <div className="text-[10px] text-slate-400 truncate">{tr.name}</div>
-                                        <div className="text-xs font-bold text-emerald-400 mt-1 flex items-center justify-center space-x-1">
+                                      <div key={idx} className="p-2.5 rounded-lg bg-surface-card border border-status-review/25 text-center">
+                                        <div className="text-[11px] text-content-secondary truncate">{tr.name}</div>
+                                        <div className="text-xs font-bold text-status-success mt-1 flex items-center justify-center space-x-1">
                                           <CheckCircle2 className="w-3 h-3" />
                                           <span>PASSED</span>
                                         </div>
@@ -1300,7 +1300,7 @@ export const DailyArchivePage = () => {
                                     ))}
                                   </div>
                                   {item.submissionText && (
-                                    <div className="mt-2 pt-2 border-t border-surface-border text-xs text-slate-400 font-mono">
+                                    <div className="mt-2 pt-2 border-t border-surface-border text-xs text-content-secondary font-mono">
                                       {item.submissionText}
                                     </div>
                                   )}
@@ -1311,11 +1311,11 @@ export const DailyArchivePage = () => {
 
                           {/* Auditor Evaluation Note Footer */}
                           <div className="pt-3 border-t border-surface-border flex items-center justify-between text-xs">
-                            <div className="flex items-center space-x-2 text-slate-400">
-                              <FileCheck className="w-3.5 h-3.5 text-emerald-400" />
-                              <span>Auditor Evaluation: <strong className="text-slate-200">{item.auditorNotes}</strong></span>
+                            <div className="flex items-center space-x-2 text-content-secondary">
+                              <FileCheck className="w-3.5 h-3.5 text-status-success" />
+                              <span>Auditor Evaluation: <strong className="text-content-primary">{item.auditorNotes}</strong></span>
                             </div>
-                            <span className="text-[11px] text-slate-500 font-mono">
+                            <span className="text-[11px] text-content-muted font-mono">
                               Archive ID: {item.id}
                             </span>
                           </div>
@@ -1329,7 +1329,7 @@ export const DailyArchivePage = () => {
                       <button
                         type="button"
                         onClick={() => toggleDateExpanded(dateKey)}
-                        className="px-4 py-2 rounded-xl bg-surface-card hover:bg-slate-800 border border-surface-border text-slate-300 hover:text-white text-xs font-semibold flex items-center space-x-1.5 transition-all"
+                        className="crm-control px-4 py-2 bg-surface-card hover:bg-accent-muted border border-surface-border text-content-secondary hover:text-content-primary text-xs font-semibold flex items-center space-x-1.5 transition-all"
                       >
                         <ChevronUp className="w-4 h-4" />
                         <span>Hide {group.displayDate} Submissions ▴</span>
@@ -1346,16 +1346,16 @@ export const DailyArchivePage = () => {
 
       {/* Full-Screen Image Lightbox Modal */}
       {zoomImage && (
-        <div 
+        <div
           onClick={() => setZoomImage(null)}
-          className="fixed inset-0 z-50 bg-black/90  flex items-center justify-center p-4 animate-in fade-in"
+          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4 animate-in fade-in"
         >
           <div className="relative max-w-5xl w-full bg-surface-card border border-surface-border rounded-2xl overflow-hidden shadow-sm">
-            <div className="flex items-center justify-between p-3.5 border-b border-surface-border text-xs text-slate-300">
+            <div className="flex items-center justify-between p-3.5 border-b border-surface-border text-xs text-content-secondary">
               <span className="font-medium">Archived Artifact Preview</span>
-              <button 
+              <button
                 onClick={() => setZoomImage(null)}
-                className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors"
+                className="crm-control p-1 hover:bg-accent-muted text-content-secondary hover:text-accent transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>

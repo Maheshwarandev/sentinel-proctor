@@ -5,7 +5,7 @@
  * Short scenarios, zero intimidating jargon.
  */
 
-import { getEffectiveGeminiKey } from './dailyWritingTopicService.js';
+import {geminiJSON} from './geminiClient.js';
 
 export const FOUNDATIONAL_COLLEGE_CASES = [
   {
@@ -96,16 +96,6 @@ let casePointer = 0;
  * Generate or retrieve next college troubleshooting case (Gemini AI or simplified procedural bank)
  */
 export async function getNextCollegeTroubleshootCase() {
-  const apiKey = getEffectiveGeminiKey();
-  
-  if (apiKey && apiKey.trim().length > 10 && !apiKey.includes('YOUR_GEMINI_API_KEY')) {
-    const models = [
-      'gemini-2.5-flash',
-      'gemini-flash-lite-latest',
-      'gemini-flash-latest',
-      'gemini-2.0-flash',
-      'gemini-1.5-flash'
-    ];
     const prompt = `You are a helpful college computer mentor teaching a freshman with NO tech background.
 Generate 1 simple, funny, relatable college computer troubleshooting problem using the "Restaurant Kitchen" mental model:
 - Chef = CPU (thinking)
@@ -137,56 +127,19 @@ Return ONLY valid JSON matching this schema:
   "collegeLifeRule": "1 short friendly rule (e.g. Quick Rule: Always hit Ctrl + S!)."
 }`;
 
-    for (const model of models) {
-      try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-        const response = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: AbortSignal.timeout(15000),
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: {
-              temperature: 0.8,
-              responseMimeType: 'application/json',
-              maxOutputTokens: 800
-            }
-          })
-        });
-
-        if (response.ok) {
-          const data = await response.json();
-          const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (rawText) {
-            const cleanJson = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
-            const parsed = JSON.parse(cleanJson);
-            if (parsed && parsed.title && parsed.scenario && Array.isArray(parsed.options) && parsed.options.length === 4) {
-              return {
-                id: `ai-case-${Date.now()}`,
-                title: parsed.title,
-                badge: parsed.badge || 'AI Scenario',
-                emoji: parsed.emoji || '💡',
-                scenario: parsed.scenario,
-                diagnosticQuestion: parsed.diagnosticQuestion,
-                options: parsed.options,
-                correctIndex: parsed.correctIndex ?? 0,
-                correctAnswerIndex: parsed.correctIndex ?? 0,
-                explanation: parsed.explanation,
-                kitchenDiagnosis: parsed.explanation,
-                collegeLifeRule: parsed.collegeLifeRule || 'Quick Rule: Keep it simple and save your work!',
-                collegeGoldenRule: parsed.collegeLifeRule || 'Quick Rule: Keep it simple and save your work!',
-                source: 'gemini-ai'
-              };
-            }
-          }
-        }
-      } catch (e) {
-        // Fallback to procedural
-      }
+    const result=await geminiJSON('scenario',prompt);
+    if(result){
+      const {parsed,modelUsed}=result;
+      return {
+        id:'ai-case-'+Date.now(),title:parsed.title,badge:parsed.badge,emoji:parsed.emoji,
+        scenario:parsed.scenario,diagnosticQuestion:parsed.diagnosticQuestion,
+        options:parsed.options,correctIndex:parsed.correctIndex,correctAnswerIndex:parsed.correctIndex,
+        explanation:parsed.explanation,kitchenDiagnosis:parsed.explanation,
+        collegeLifeRule:parsed.collegeLifeRule,collegeGoldenRule:parsed.collegeLifeRule,
+        source:'gemini-ai',modelUsed
+      };
     }
-  }
 
-  // Fallback to simplified procedural bank
   const selected = FOUNDATIONAL_COLLEGE_CASES[casePointer % FOUNDATIONAL_COLLEGE_CASES.length];
   casePointer++;
   return {

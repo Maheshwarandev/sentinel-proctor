@@ -232,7 +232,8 @@ export const getSubmissions = async (req, res) => {
   try {
     if (getIsConnected()) {
       try {
-        const logs = await SessionLog.find().sort({ createdAt: -1 }).limit(50);
+        const owner=req.get('X-Candidate-Id');
+        const logs = await SessionLog.find(owner?{userId:owner}:{}).sort({ createdAt: -1 }).limit(50);
         if (logs && logs.length > 0) {
           return res.status(200).json({ success: true, count: logs.length, submissions: logs });
         }

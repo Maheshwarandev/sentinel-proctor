@@ -1,13 +1,14 @@
+import {LiveProctor} from './LiveProctor';
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  X, 
-  CheckCircle2, 
-  Volume2, 
-  VolumeX, 
-  Minimize2, 
+import {
+  X,
+  CheckCircle2,
+  Volume2,
+  VolumeX,
+  Minimize2,
   Maximize2,
-  Clock 
+  Clock
 } from 'lucide-react';
 import { useForensics } from '../context/ForensicContext';
 
@@ -22,7 +23,7 @@ const RTC_CONFIG = {
 // Duolingo's iconic mascot Duo the Green Owl
 const DuoOwl = ({ className = "w-24 h-24", mood = "happy" }) => (
   <div className={`relative inline-block select-none ${className}`}>
-    <svg viewBox="0 0 120 120" className="w-full h-full drop-shadow-md" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <svg viewBox="0 0 120 120" className="w-full h-full drop-shadow-card" fill="none" xmlns="http://www.w3.org/2000/svg">
       {/* Party Hat for celebration */}
       {mood === 'party' && (
         <g>
@@ -65,7 +66,8 @@ const DuoOwl = ({ className = "w-24 h-24", mood = "happy" }) => (
 
 export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null }) => {
   const navigate = useNavigate();
-  const { submitDuolingoPractice, triggerRedLockdown, module2QuestionLimit = 50, getModule2TimeStatus } = useForensics();
+  const { fetchServerSyncState,settingsReady,zone, triggerRedLockdown, module2QuestionLimit = 50, getModule2TimeStatus } = useForensics();
+  const {currentStreak}=useForensics();
 
   const timeStatus = typeof getModule2TimeStatus === 'function' ? getModule2TimeStatus() : { isActive: true, countdownOpen: '00:00:00' };
   const isTimeLocked = !activeSession?.practiceMode && !timeStatus.isActive;
@@ -84,7 +86,7 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
   const [revealedCorrectIndex, setRevealedCorrectIndex] = useState(null);
 
   // Time & telemetry tracking
-  const [userAnswers, setUserAnswers] = useState([]); // [{ questionId, selectedOptionIndex, timeSpentSec }]
+  const [checking,setChecking]=useState(false); // [{ questionId, selectedOptionIndex, timeSpentSec }]
   const [questionStartTime, setQuestionStartTime] = useState(Date.now());
   const [questionSeconds, setQuestionSeconds] = useState(0);
   const [totalSeconds, setTotalSeconds] = useState(0);
@@ -96,27 +98,6 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
   const [isCompleted, setIsCompleted] = useState(false);
   const [grading, setGrading] = useState(false);
   const [finalGrade, setFinalGrade] = useState(null);
-
-  // Real-Time Video Webcam Proctoring State & Hardware Refs
-  const videoRef = useRef(null);
-  const canvasRef = useRef(null);
-  const streamRef = useRef(null);
-  const snapshotTimerRef = useRef(null);
-  const liveStreamIntervalRef = useRef(null);
-  const broadcastChannelRef = useRef(null);
-  const isBroadcastingFrameRef = useRef(false);
-
-  // WebRTC 30 FPS HD Video Call Refs & State
-  const webrtcPcRef = useRef(null);
-  const webrtcPollTimerRef = useRef(null);
-  const lastSnapshotSentRef = useRef(0);
-  const [isWebRtcLive, setIsWebRtcLive] = useState(false);
-
-  const [isCameraActive, setIsCameraActive] = useState(false);
-  const [cameraError, setCameraError] = useState(null);
-  const [cameraDeviceName, setCameraDeviceName] = useState('Front Proctor Camera');
-  const [proctorSnapshots, setProctorSnapshots] = useState([]);
-  const [isPiPMinimized, setIsPiPMinimized] = useState(false);
 
   const questionTimerRef = useRef(null);
 
@@ -169,75 +150,24 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
     } catch (e) {}
   };
 
-  // Live Stream Alert / Superchat Broadcast State & Audio Chime
-  const [activeStreamAlert, setActiveStreamAlert] = useState(null);
-  const alertDismissTimerRef = useRef(null);
-  const sseRef = useRef(null);
-  const lastAlertIdRef = useRef(null);
-
-  // Synthesize Twitch / YouTube Streamer superchat alert fanfare chime
-  const playStreamAlertSound = () => {
-    if (!soundEnabled) return;
-    try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const t = ctx.currentTime;
-
-      // 4-note celebratory ascending fanfare (F5 -> A5 -> C6 -> F6)
-      const fanfareNotes = [698.46, 880.00, 1046.50, 1396.91];
-      fanfareNotes.forEach((freq, idx) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(freq, t + idx * 0.08);
-        gain.gain.setValueAtTime(0, t + idx * 0.08);
-        gain.gain.linearRampToValueAtTime(0.20, t + idx * 0.08 + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, t + idx * 0.08 + 0.40);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(t + idx * 0.08);
-        osc.stop(t + idx * 0.08 + 0.40);
-      });
-    } catch (e) {}
-  };
-
-  const handleIncomingStreamAlert = (alert) => {
-    if (!alert || !alert.text) return;
-    if (alert.id && lastAlertIdRef.current === alert.id) return;
-    if (alert.id) lastAlertIdRef.current = alert.id;
-
-    setActiveStreamAlert(alert);
-    playStreamAlertSound();
-
-    if (alertDismissTimerRef.current) {
-      clearTimeout(alertDismissTimerRef.current);
-    }
-    alertDismissTimerRef.current = setTimeout(() => {
-      setActiveStreamAlert(null);
-    }, 7500);
-  };
-
-  // 1. Fetch randomized zero-knowledge session from backend Dealer
   const initQuizSession = async () => {
     setLoading(true);
     setError(null);
     setSelectedOption(null);
     setHasChecked(false);
-    setUserAnswers([]);
+    setChecking(false);
     setCurrentIndex(0);
     setIsCompleted(false);
     setFinalGrade(null);
     setTotalSeconds(0);
     setTabSwitches(0);
 
-    const limit = Math.max(3, Math.min(100, parseInt(module2QuestionLimit, 10) || 50));
 
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 60000);
 
-      const res = await fetch(`/api/quiz/session?limit=${limit}`, {
+      const res = await fetch(`/api/quiz/session?practice=${!!activeSession?.practiceMode}&day=${activeSession?.day||""}`, {
         signal: controller.signal
       });
       clearTimeout(timeoutId);
@@ -247,68 +177,24 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
         throw new Error(data.message || 'Could not load quiz questions.');
       }
 
-      // Deduplicate questions as a fail-safe guarantee
-      const seen = new Set();
-      const uniqueQuestions = [];
-      for (const q of data.questions) {
-        const textKey = (q.text || '').trim().toLowerCase();
-        if (!seen.has(textKey)) {
-          seen.add(textKey);
-          uniqueQuestions.push(q);
-        }
-      }
-
       setSessionId(data.sessionId);
-      setQuestions(uniqueQuestions);
+      setQuestions(data.questions);
       setQuestionStartTime(Date.now());
       setQuestionSeconds(0);
       setLoading(false);
     } catch (err) {
       console.warn('Quiz init backend fetch notice:', err.message);
-      setError('Unable to load AI questions. Please verify your connection and try again.');
+      setError(err.message || 'Unable to load questions. Please try again.');
       setLoading(false);
     }
   };
 
   // -------------------------------------------------------------
-  // REAL-TIME VIDEO PROCTORING CAMERA LIFECYCLE & FRAME CAPTURE
-  // -------------------------------------------------------------
-  const captureSnapshot = (reason = 'PERIODIC_CHECK') => {};
-
-  const stopWebcam = () => {
-    setIsWebRtcLive(false);
-    setIsCameraActive(false);
-  };
-
-  const startWebRtcCall = async (stream) => {};
-
-  const initWebcam = async () => {};
-
-  useEffect(() => {
-    if (isOpen) {
-      initQuizSession();
-      // initWebcam(); // Camera removed
-    }
-    return () => {
-      // stopWebcam();
-    };
-  }, [isOpen]);
-
-  // Real-Time Video Surveillance Stream Relay to Admin CCTV Monitor (~1.2s cadence)
-  useEffect(() => {
-    // Camera streaming removed
-  }, [isCameraActive, loading, isCompleted, currentIndex, questions.length, cameraDeviceName]);
-
-  // Periodic proctor frame snapshots every 35 seconds
-  useEffect(() => {
-    if (!isCameraActive || loading || isCompleted) return;
-
-    snapshotTimerRef.current = setInterval(() => {
-      captureSnapshot('PERIODIC_CHECK');
-    }, 35000);
-
-    return () => clearInterval(snapshotTimerRef.current);
-  }, [isCameraActive, loading, isCompleted, currentIndex]);
+  useEffect(()=>{
+    if (!isOpen || !settingsReady || isTimeLocked || isCompleted) return;
+    const timer=setTimeout(initQuizSession,0);
+    return ()=>clearTimeout(timer);
+  },[isOpen,settingsReady,isTimeLocked,activeSession?.day,activeSession?.practiceMode]);
 
   // 2. Active Question Stopwatch
   useEffect(() => {
@@ -328,7 +214,7 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
       if (document.hidden && !isCompleted && !loading) {
         setTabSwitches(p => {
           const next = p + 1;
-          captureSnapshot('FOCUS_LOSS_TAB_SWITCH');
+
           setTelemetryWarning(`FOCUS LOSS DETECTED: You navigated away from the English Assessment window! (${next} warning${next > 1 ? 's' : ''})`);
           setTimeout(() => setTelemetryWarning(null), 4000);
 
@@ -352,7 +238,7 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
   // 4. Keyboard shortcuts (1, 2, 3, 4, Enter)
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (loading || isCompleted) return;
+      if (loading || isCompleted || checking || grading || error) return;
 
       if (!hasChecked) {
         if (['1', 'a', 'A'].includes(e.key)) setSelectedOption(0);
@@ -372,11 +258,12 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [loading, isCompleted, hasChecked, selectedOption]);
+  }, [loading, isCompleted, hasChecked, selectedOption, checking, grading, error, currentIndex]);
 
   // Check Answer click
-  const handleCheckAnswer = () => {
-    if (selectedOption === null || hasChecked) return;
+  const handleCheckAnswer = async () => {
+    if (checking || selectedOption === null || hasChecked) return;
+    setChecking(true);
 
     const timeSpentSec = Math.max(0.2, (Date.now() - questionStartTime) / 1000);
     const currentQ = questions[currentIndex];
@@ -388,18 +275,20 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
       timeSpentSec: +timeSpentSec.toFixed(2)
     };
 
-    setUserAnswers(prev => [...prev, currentAnswerRecord]);
-    setHasChecked(true);
-
-    // Dynamic evaluation of correct vs wrong
-    const isCorrect = typeof currentQ?.correctAnswerIndex === 'number'
-      ? selectedOption === currentQ.correctAnswerIndex
-      : true;
-
-    setIsAnswerCorrect(isCorrect);
-    setCurrentExplanation(currentQ?.explanation || '');
-    setRevealedCorrectIndex(typeof currentQ?.correctAnswerIndex === 'number' ? currentQ.correctAnswerIndex : null);
-    playSound(isCorrect);
+    try{
+      const response=await fetch('/api/quiz/answer',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({sessionId,...currentAnswerRecord})});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.message||'Could not record your answer.');
+      setQuestions(previous=>previous.map(q=>q.id===currentQ.id?{...q,...data}:q));
+      setHasChecked(true);
+      const correct=selectedOption===data.correctAnswerIndex;
+      setIsAnswerCorrect(correct);
+      setCurrentExplanation(data.explanation);
+      setRevealedCorrectIndex(data.correctAnswerIndex);
+      playSound(correct);
+    }catch(err){setError(err.message||'Check your connection and try again.')}
+    finally{setChecking(false)}
   };
 
   // Advance to next question or trigger final grading
@@ -428,7 +317,6 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sessionId,
-          answers: userAnswers,
           telemetry: {
             tabSwitches,
             totalDurationSec: totalSeconds
@@ -444,87 +332,16 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
       setFinalGrade(data.grade);
       setIsCompleted(true);
       playSound(data.grade.passed);
+      if(!data.grade.practice) await fetchServerSyncState(true);
     } catch (err) {
-      console.error('Grading error:', err);
-      // Client-side fallback: check if questions include correctAnswerIndex for local evaluation
-      let accurateScore = 0;
-      userAnswers.forEach(ans => {
-        const q = questions.find(item => (item.id || item._id) === ans.questionId);
-        if (q && typeof q.correctAnswerIndex === 'number' && q.correctAnswerIndex === ans.selectedOptionIndex) {
-          accurateScore += 1;
-        }
-      });
-      const fallbackTotal = questions.length || module2QuestionLimit || 50;
-      const fallbackPassMark = Math.max(1, Math.ceil(fallbackTotal * 0.7));
-      const fallbackPassed = accurateScore >= fallbackPassMark;
-      setFinalGrade({
-        score: accurateScore,
-        totalQuestions: fallbackTotal,
-        passMark: fallbackPassMark,
-        percentage: Math.round((accurateScore / fallbackTotal) * 100),
-        passed: fallbackPassed,
-        verdict: fallbackPassed ? 'PASSED_VERIFIED' : 'FAILED_RETRY_REQUIRED',
-        xpEarned: fallbackPassed ? 30 : 0,
-        streakDays: 43,
-        lessonTitle: 'Beginner English & Computer Programming',
-        totalDurationSec: totalSeconds,
-        avgTimePerQuestionSec: +(totalSeconds / (fallbackTotal || 1)).toFixed(1),
-        integrityScore: Math.max(50, 100 - (tabSwitches * 20)),
-        violations: tabSwitches > 0 ? [`${tabSwitches} window focus loss events`] : [],
-        results: []
-      });
-      setIsCompleted(true);
-      playSound(fallbackPassed);
+      setError(err.message||'Grading failed. Start a new assessment.');
     } finally {
       setGrading(false);
     }
   };
 
-  // Final submission to SubjectHub / ForensicContext
+  // Immediate multi-device network submission helper
   const handleCommitAssessment = () => {
-    if (!finalGrade || !finalGrade.passed) return;
-
-    // Record completion in Module 2 daily quest roadmap
-    if (activeSession?.day) {
-      try {
-        const savedDays = JSON.parse(localStorage.getItem('module2_completed_days') || '[]');
-        if (!savedDays.includes(activeSession.day)) {
-          savedDays.push(activeSession.day);
-          localStorage.setItem('module2_completed_days', JSON.stringify(savedDays));
-        }
-      } catch (e) {}
-    }
-
-    submitDuolingoPractice({
-      type: 'english_quiz',
-      quizScore: finalGrade.score,
-      totalQuestions: finalGrade.totalQuestions,
-      percentage: finalGrade.percentage,
-      xpEarned: `+${finalGrade.xpEarned} XP VERIFIED`,
-      streakDetected: `${finalGrade.streakDays} DAYS STREAK (ASSESSMENT CERTIFIED)`,
-      lessonTitle: finalGrade.lessonTitle,
-      totalDurationSec: finalGrade.totalDurationSec,
-      avgTimePerQuestionSec: finalGrade.avgTimePerQuestionSec,
-      integrityScore: finalGrade.integrityScore,
-      violations: finalGrade.violations,
-      results: finalGrade.results,
-      proctorSnapshots: proctorSnapshots,
-      cameraDevice: cameraDeviceName,
-      hash: {
-        md5: '7d9b04859a4309c68a18357f89b9d31a',
-        sha256: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
-        matchStatus: 'CLEAR - In-App Assessment Verified'
-      },
-      ocrData: {
-        streakDetected: `${finalGrade.streakDays} DAYS STREAK`,
-        xpEarned: `+${finalGrade.xpEarned} XP`,
-        lessonTitle: finalGrade.lessonTitle,
-        confidencePct: 100,
-        timestampFound: 'In-App Windows 11 Engine'
-      }
-    });
-
-    stopWebcam();
 
     if (onClose) {
       onClose();
@@ -535,30 +352,30 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
 
   if (!isOpen) return null;
 
-  if (isTimeLocked && !isCompleted) {
+  if (settingsReady && isTimeLocked && !isCompleted) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-surface-base text-white font-['Plus_Jakarta_Sans',sans-serif]">
-        <div className="bg-surface-elevated border border-amber-500/40 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 text-center">
-          <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center mx-auto">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-surface-base text-content-primary font-sans">
+        <div className="bg-surface-elevated border border-status-warning/25 rounded-2xl max-w-md w-full p-6 shadow-card space-y-4 text-center">
+          <div className="w-14 h-14 rounded-2xl bg-status-warning/10 border border-status-warning/25 text-status-warning flex items-center justify-center mx-auto">
             <Clock className="w-7 h-7" />
           </div>
           <div className="space-y-1">
-            <h2 className="text-xl font-bold text-white">Daily Session Locked</h2>
-            <p className="text-xs text-amber-300 font-mono font-bold">
-              Access Window: 7:00 PM – 10:00 PM (19:00 – 22:00)
+            <h2 className="text-xl font-bold text-content-primary">Daily Session Locked</h2>
+            <p className="text-xs text-status-warning font-mono font-bold">
+              Access Window: {timeStatus.formattedWindow} ({zone})
             </p>
           </div>
-          <div className="p-4 rounded-xl bg-surface-card/80 border border-white/[0.08] space-y-1">
-            <div className="text-[10px] uppercase font-semibold text-slate-400">Time Until 7:00 PM Tonight</div>
-            <div className="text-3xl font-black font-mono text-amber-400">{timeStatus.countdownOpen}</div>
-            <p className="text-xs text-slate-400 pt-1 leading-relaxed">
-              Module 2 questions are strictly accessible between 7:00 PM and 10:00 PM daily. Please return during the scheduled window to take your assessment!
+          <div className="p-4 rounded-xl bg-surface-card/80 border border-surface-border space-y-1">
+            <div className="text-[11px] uppercase font-semibold text-content-secondary">Until the next window</div>
+            <div className="text-3xl font-bold font-mono text-status-warning">{timeStatus.countdownOpen}</div>
+            <p className="text-xs text-content-secondary pt-1 leading-relaxed">
+              Please return during the scheduled assessment window.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose || (() => navigate('/test'))}
-            className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-sky-400 to-cyan-500 hover:from-sky-300 hover:to-cyan-400 text-slate-950 font-bold text-xs transition-all cursor-pointer shadow-md"
+            className="crm-control w-full py-2.5 px-4 crm-primary font-bold text-xs transition-all cursor-pointer shadow-card"
           >
             Back to Candidate Workstation
           </button>
@@ -572,36 +389,40 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
 
   return (
     <div className="fixed inset-0 z-50 bg-surface-card flex flex-col font-sans select-none overflow-x-hidden overflow-y-auto min-h-screen">
-      
 
 
+
+      {!isCompleted && !loading && !error && <p className="mx-auto max-w-5xl text-xs text-content-secondary px-4 pt-2">
+        Camera sharing is optional. Selecting Share camera lets your supervisor see live video or snapshots during this quiz. Audio is off. Stop sharing at any time. Sharing times are logged.
+      </p>}
+      {telemetryWarning && <div role="alert" className="mx-4 rounded-lg bg-[var(--warning-soft)] p-3 text-status-warning text-sm">{telemetryWarning}</div>}
       {/* Duolingo Top Header */}
       <div className="max-w-5xl mx-auto w-full px-4 sm:px-8 pt-5 pb-3 flex items-center justify-between gap-4 shrink-0">
         {/* Close button */}
         <button
           type="button"
           onClick={onClose || (() => navigate('/candidate'))}
-          className="p-1.5 rounded-xl text-content-secondary hover:text-content-primary hover:bg-surface-elevated transition-colors cursor-pointer"
+          className="crm-control p-1.5 text-content-secondary hover:text-content-primary hover:bg-accent-muted transition-colors cursor-pointer"
           title="Exit Practice"
         >
           <X className="w-6 h-6 stroke-[2.5]" />
         </button>
 
         {/* Chunky Duolingo Green Progress Bar & Session Label */}
-        <div className="flex-1 max-w-2xl flex flex-col justify-center">
+        <div className="flex-1 min-w-0 max-w-2xl flex flex-col justify-center">
           {activeSession && (
-            <div className="flex items-center justify-between text-[11px] font-black font-mono text-slate-600 mb-1 px-1">
-              <span className="truncate text-slate-800">
+            <div className="flex items-center justify-between text-[11px] font-bold font-mono text-content-secondary mb-1 px-1">
+              <span className="truncate text-content-primary">
                 DAY {activeSession.day}: {activeSession.title}
               </span>
-              <span className="text-[#58CC02] shrink-0 ml-2">
+              <span className="text-status-success shrink-0 ml-2">
                 {progressPercent}%
               </span>
             </div>
           )}
-          <div className="h-4 bg-[#E5E5E5] rounded-full overflow-hidden relative">
-            <div 
-              className="h-full bg-[#58CC02] rounded-full transition-all duration-500 ease-out relative"
+          <div className="h-4 bg-surface-inset rounded-full overflow-hidden relative">
+            <div
+              className="h-full bg-emerald-700 rounded-full transition-all duration-500 ease-out relative"
               style={{ width: `${Math.max(4, progressPercent)}%` }}
             >
               {/* Reflective glossy top line */}
@@ -612,28 +433,15 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
 
         {/* Duolingo Badges */}
         <div className="flex items-center space-x-3 sm:space-x-4">
-          <div className="hidden sm:flex items-center space-x-1.5 text-[#FF9600] font-black text-sm">
-            <span className="text-base">🔥</span>
-            <span>43</span>
-          </div>
-
-          <div className="hidden md:flex items-center space-x-1.5 text-[#1CB0F6] font-black text-sm">
-            <span className="text-base">💎</span>
-            <span>450</span>
-          </div>
-
-          <div className="flex items-center space-x-1.5 text-[#FF4B4B] font-black text-sm">
-            <span className="text-base">❤️</span>
-            <span>5</span>
-          </div>
-
+          <span className="hidden sm:inline text-sm font-bold">🔥 {currentStreak}</span>
+          {!isCompleted && !loading && !error && <LiveProctor question={currentIndex+1} total={questions.length}/>}
           <button
             type="button"
             onClick={() => setSoundEnabled(p => !p)}
-            className="p-1.5 rounded-xl text-content-secondary hover:text-content-primary transition-colors cursor-pointer"
+            className="crm-control p-1.5 text-content-secondary hover:text-content-primary transition-colors cursor-pointer"
             title={soundEnabled ? "Mute audio" : "Enable audio"}
           >
-            {soundEnabled ? <Volume2 className="w-5 h-5 text-[#1CB0F6]" /> : <VolumeX className="w-5 h-5 text-content-secondary" />}
+            {soundEnabled ? <Volume2 className="w-5 h-5 text-accent" /> : <VolumeX className="w-5 h-5 text-content-secondary" />}
           </button>
         </div>
       </div>
@@ -641,19 +449,19 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
       {/* Main Body */}
       {loading ? (
         <div className="flex-1 flex flex-col items-center justify-center p-8 space-y-4 my-auto">
-          
-          <h3 className="text-2xl font-black text-slate-800">Loading your English lesson...</h3>
+
+          <h3 className="text-2xl font-bold text-content-primary">Loading your English lesson...</h3>
           <p className="text-sm font-bold text-content-secondary">Get ready to practice!</p>
         </div>
       ) : error ? (
         <div className="flex-1 flex flex-col items-center justify-center p-8 space-y-4 my-auto text-center">
-          
-          <h3 className="text-xl font-black text-[#FF4B4B]">Could not load lesson</h3>
-          <p className="text-sm text-slate-600 max-w-sm">{error}</p>
+
+          <h3 className="text-xl font-bold text-status-danger">Could not load lesson</h3>
+          <p className="text-sm text-content-secondary max-w-sm">{error}</p>
           <button
             type="button"
             onClick={initQuizSession}
-            className="py-3 px-8 rounded-2xl bg-[#58CC02] hover:bg-[#61E002] border-b-4 border-[#46A302] text-white font-black text-base uppercase tracking-wider cursor-pointer"
+            className="crm-control py-3 px-8 bg-emerald-700 hover:bg-emerald-800 border-b border-status-success/30 text-accent-on font-bold text-base uppercase tracking-wider cursor-pointer"
           >
             TRY AGAIN
           </button>
@@ -661,31 +469,31 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
       ) : isCompleted ? (
         /* Lesson Finished Screen (Authentic Duolingo Victory) */
         <div className="max-w-lg mx-auto w-full py-12 px-6 flex flex-col items-center text-center space-y-6 animate-in zoom-in-95 my-auto">
-          
-          
+
+
           <div className="space-y-1">
-            <h2 className="text-3xl sm:text-4xl font-black text-[#FFC800] tracking-tight">
+            <h2 className="text-3xl sm:text-4xl font-bold text-status-warning tracking-tight">
               Lesson Complete!
             </h2>
-            <p className="text-sm font-bold text-slate-600">
-              You're making incredible progress with your English practice.
+            <p className="text-sm font-bold text-content-secondary">
+              {finalGrade?.practice?'Practice only · No points awarded':finalGrade?.passed?'Assessment passed':'Below the pass mark. Review your answers.'} {finalGrade?.score} / {finalGrade?.totalQuestions}
             </p>
           </div>
 
           {/* 3D Duolingo Stat Cards */}
           <div className="grid grid-cols-3 gap-3 w-full">
-            <div className="bg-[#FFC800] rounded-2xl border-2 border-b-4 border-[#E5A500] p-3.5 text-white text-center shadow-sm">
-              <span className="text-[11px] font-black uppercase tracking-wider block opacity-90">TOTAL XP</span>
-              <span className="text-2xl font-black block mt-0.5">+30</span>
+            <div className="bg-accent-fill rounded-2xl border border-b border-accent-border p-3.5 text-accent-on text-center shadow-sm">
+              <span className="text-[11px] font-bold uppercase tracking-wider block opacity-90">TOTAL XP</span>
+              <span className="text-2xl font-bold block mt-0.5">+{finalGrade?.xpEarned ?? 0}</span>
             </div>
-            <div className="bg-[#1CB0F6] rounded-2xl border-2 border-b-4 border-[#1899D6] p-3.5 text-white text-center shadow-sm">
-              <span className="text-[11px] font-black uppercase tracking-wider block opacity-90">ACCURACY</span>
-              <span className="text-2xl font-black block mt-0.5">{finalGrade?.percentage || 90}%</span>
+            <div className="bg-accent-fill rounded-2xl border border-b border-accent-border p-3.5 text-accent-on text-center shadow-sm">
+              <span className="text-[11px] font-bold uppercase tracking-wider block opacity-90">ACCURACY</span>
+              <span className="text-2xl font-bold block mt-0.5">{finalGrade?.percentage ?? 0}%</span>
             </div>
-            <div className="bg-[#FF9600] rounded-2xl border-2 border-b-4 border-[#E57800] p-3.5 text-white text-center shadow-sm">
-              <span className="text-[11px] font-black uppercase tracking-wider block opacity-90">STREAK</span>
-              <span className="text-2xl font-black block mt-0.5 flex items-center justify-center space-x-1">
-                <span>43</span>
+            <div className="bg-accent-fill rounded-2xl border border-b border-accent-border p-3.5 text-accent-on text-center shadow-sm">
+              <span className="text-[11px] font-bold uppercase tracking-wider block opacity-90">STREAK</span>
+              <span className="text-2xl font-bold block mt-0.5 flex items-center justify-center space-x-1">
+                <span>{currentStreak}</span>
                 <span className="text-base">🔥</span>
               </span>
             </div>
@@ -694,20 +502,20 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
           <button
             type="button"
             onClick={handleCommitAssessment}
-            className="w-full py-4 px-8 rounded-2xl bg-[#58CC02] hover:bg-[#61E002] border-b-4 border-[#46A302] text-white font-black text-lg uppercase tracking-wider transition-all active:border-b-0 active:translate-y-1 shadow-md cursor-pointer mt-4"
+            className="crm-control w-full py-4 px-8 bg-emerald-700 hover:bg-emerald-800 border-b border-status-success/30 text-accent-on font-bold text-lg uppercase tracking-wider transition-all shadow-card cursor-pointer mt-4"
           >
             CONTINUE
           </button>
         </div>
       ) : !currentQuestion ? (
         <div className="flex-1 flex flex-col items-center justify-center p-8 space-y-4 my-auto text-center">
-          
-          <h3 className="text-xl font-black text-slate-800">Ready for English Practice?</h3>
-          <p className="text-sm text-slate-600">Press start to begin your lesson.</p>
+
+          <h3 className="text-xl font-bold text-content-primary">Ready for English Practice?</h3>
+          <p className="text-sm text-content-secondary">Press start to begin your lesson.</p>
           <button
             type="button"
             onClick={initQuizSession}
-            className="py-3 px-8 rounded-2xl bg-[#58CC02] hover:bg-[#61E002] border-b-4 border-[#46A302] text-white font-black text-base uppercase tracking-wider cursor-pointer"
+            className="crm-control py-3 px-8 bg-emerald-700 hover:bg-emerald-800 border-b border-status-success/30 text-accent-on font-bold text-base uppercase tracking-wider cursor-pointer"
           >
             START LESSON
           </button>
@@ -715,20 +523,20 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
       ) : (
         /* Active Duolingo Question Interface */
         <div className="flex-1 max-w-2xl mx-auto w-full px-4 pt-4 pb-36 flex flex-col justify-center my-auto">
-          
+
           {/* Pillar Category Badge Header */}
           <div className="flex items-center justify-between gap-2 mb-3">
             <div className="flex items-center space-x-2">
               {currentQuestion.category === 'Fluency' || currentQuestion.isFluency ? (
-                <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-sky-500/15 text-sky-700 border border-sky-500/30 text-xs font-black uppercase tracking-wider font-mono">
+                <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-accent/10 text-accent border border-accent-border text-xs font-bold uppercase tracking-wider font-mono">
                   <span>🗣️ ENGLISH FLUENCY & SPOKEN PRACTICE</span>
                 </span>
               ) : currentQuestion.category === 'Coding' || currentQuestion.codeSnippet ? (
-                <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-700 border border-emerald-500/30 text-xs font-black uppercase tracking-wider font-mono">
+                <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-status-success/10 text-status-success border border-status-success/25 text-xs font-bold uppercase tracking-wider font-mono">
                   <span>💻 BASIC PROGRAMMING LOGIC</span>
                 </span>
               ) : (
-                <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-purple-500/15 text-purple-700 border border-purple-500/30 text-xs font-black uppercase tracking-wider font-mono">
+                <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-status-review/10 text-status-review border border-status-review/25 text-xs font-bold uppercase tracking-wider font-mono">
                   <span>📖 ENGLISH GRAMMAR MECHANICS</span>
                 </span>
               )}
@@ -739,21 +547,21 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
             </span>
           </div>
 
-          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-800 tracking-tight mb-4">
-            {currentQuestion.category === 'Fluency' || currentQuestion.isFluency 
-              ? "Listen and choose the most natural workplace response:" 
+          <h1 className="text-page text-content-primary tracking-tight mb-4">
+            {currentQuestion.category === 'Fluency' || currentQuestion.isFluency
+              ? "Listen and choose the most natural workplace response:"
               : "Select the correct answer"}
           </h1>
 
           {/* VISUAL IMAGE CARD (IF IMAGE PRESENT) */}
           {currentQuestion.imageUrl && (
-            <div className="mb-5 rounded-2xl overflow-hidden border-2 border-surface-border bg-surface-card shadow-md p-2 flex flex-col items-center">
-              <img 
-                src={currentQuestion.imageUrl} 
-                alt="Visual Reference" 
+            <div className="mb-5 rounded-2xl overflow-hidden border border-surface-border bg-surface-card shadow-card p-2 flex flex-col items-center">
+              <img
+                src={currentQuestion.imageUrl}
+                alt="Visual Reference"
                 className="w-full max-h-56 sm:max-h-64 object-contain rounded-xl"
               />
-              <div className="text-[11px] font-mono text-slate-400 py-1.5 flex items-center space-x-1.5">
+              <div className="text-[11px] font-mono text-content-secondary py-1.5 flex items-center space-x-1.5">
                 <span>🔍 Visual Reference — Inspect Above</span>
               </div>
             </div>
@@ -761,34 +569,34 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
 
           {/* CODE SNIPPET (IF CODING QUESTION WITH CODE) */}
           {currentQuestion.codeSnippet && (
-            <div className="mb-4 rounded-xl bg-surface-elevated border border-slate-700 p-3.5 font-mono text-xs text-emerald-400 overflow-x-auto shadow-inner">
+            <div className="mb-4 rounded-xl bg-surface-elevated border border-surface-border p-3.5 font-mono text-xs text-status-success overflow-x-auto shadow-inner">
               <pre className="whitespace-pre-wrap leading-relaxed">{currentQuestion.codeSnippet}</pre>
             </div>
           )}
 
           {/* Duo the Owl Prompt with Speech Bubble */}
           <div className="flex items-start space-x-4 mb-6">
-            
-            
-            <div className="relative bg-surface-card border-2 border-surface-border rounded-2xl p-4 sm:p-5 shadow-sm text-left flex items-center space-x-3.5 flex-1">
+
+
+            <div className="relative bg-surface-card border border-surface-border rounded-2xl p-4 sm:p-5 shadow-sm text-left flex items-center space-x-3.5 flex-1">
               {/* Triangle pointer to Duo */}
               <div className="absolute -left-2.5 top-6 w-3 h-3 bg-surface-card border-l-2 border-b-2 border-surface-border rotate-45 transform" />
 
               <button
                 type="button"
                 onClick={() => speakQuestion(currentQuestion.text)}
-                className="w-11 h-11 rounded-xl bg-[#1CB0F6] hover:bg-[#1899D6] border-b-4 border-[#1482B4] text-white flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-all active:border-b-0 active:translate-y-1"
+                className="crm-control w-11 h-11 bg-accent-fill hover:bg-accent-hover border-b border-accent-border text-accent-on flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-all "
                 title="Listen audio"
               >
                 <Volume2 className="w-5 h-5 fill-white" />
               </button>
 
               <div className="space-y-0.5">
-                <span className="text-base sm:text-lg font-extrabold text-slate-800 leading-snug block">
+                <span className="text-base sm:text-lg font-bold text-content-primary leading-snug block">
                   {currentQuestion.text}
                 </span>
                 {(currentQuestion.category === 'Fluency' || currentQuestion.isFluency) && (
-                  <span className="text-[11px] font-bold text-[#1CB0F6] block pt-1">
+                  <span className="text-[11px] font-bold text-accent block pt-1">
                     🔊 Click the blue speaker icon to listen to natural pronunciation!
                   </span>
                 )}
@@ -802,37 +610,37 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
               const isSelected = selectedOption === idx;
               const isCorrectOption = typeof currentQuestion.correctAnswerIndex === 'number' && currentQuestion.correctAnswerIndex === idx;
 
-              let cardStyle = "border-surface-border border-surface-border bg-surface-card text-content-primary hover:bg-surface-elevated";
+              let cardStyle = "border-surface-border bg-surface-card text-content-primary hover:bg-accent-muted";
               let chipStyle = "border-surface-border text-content-secondary bg-surface-card";
               let statusIcon = null;
 
               if (isSelected && !hasChecked) {
-                cardStyle = "border-[#1CB0F6] border-b-[#1899D6] bg-[#DDF4FF] text-[#1899D6]";
-                chipStyle = "border-[#1CB0F6] text-white bg-[#1CB0F6]";
+                cardStyle = "border-accent-border  bg-accent-muted text-accent";
+                chipStyle = "border-accent-border text-accent-on bg-accent-fill";
               } else if (hasChecked) {
                 if (isAnswerCorrect) {
                   // Candidate answered CORRECTLY
                   if (isSelected) {
-                    cardStyle = "border-[#58CC02] border-b-[#46A302] bg-[#D7FFB8] text-[#46A302]";
-                    chipStyle = "border-[#58CC02] text-white bg-[#58CC02]";
-                    statusIcon = <CheckCircle2 className="w-6 h-6 text-[#58CC02] shrink-0" />;
+                    cardStyle = "border-status-success/30  bg-[var(--success-soft)] text-status-success";
+                    chipStyle = "border-status-success/30 text-accent-on bg-emerald-700";
+                    statusIcon = <CheckCircle2 className="w-6 h-6 text-status-success shrink-0" />;
                   } else {
-                    cardStyle = "border-surface-border border-surface-border bg-surface-card text-content-secondary opacity-40";
-                    chipStyle = "border-surface-border text-content-secondary bg-[#F7F7F7]";
+                    cardStyle = "border-surface-border bg-surface-card text-content-secondary opacity-40";
+                    chipStyle = "border-surface-border text-content-secondary bg-surface-elevated";
                   }
                 } else {
                   // Candidate answered WRONGLY -> Put RED on selected, and show GREEN on correct
                   if (isSelected) {
-                    cardStyle = "border-[#FF4B4B] border-b-[#EA2B2B] bg-[#FFDFE0] text-[#EA2B2B]";
-                    chipStyle = "border-[#FF4B4B] text-white bg-[#FF4B4B]";
-                    statusIcon = <X className="w-6 h-6 text-[#EA2B2B] stroke-[3] shrink-0" />;
+                    cardStyle = "border-status-danger/30  bg-[var(--danger-soft)] text-status-danger";
+                    chipStyle = "border-status-danger/30 text-accent-on bg-rose-700";
+                    statusIcon = <X className="w-6 h-6 text-status-danger stroke-[3] shrink-0" />;
                   } else if (isCorrectOption) {
-                    cardStyle = "border-[#58CC02] border-b-[#46A302] bg-[#F4FFE8] text-[#46A302] ring-2 ring-[#58CC02]/40";
-                    chipStyle = "border-[#58CC02] text-white bg-[#58CC02]";
-                    statusIcon = <CheckCircle2 className="w-6 h-6 text-[#58CC02] shrink-0" />;
+                    cardStyle = "border-status-success/30  bg-[var(--success-soft)] text-status-success ring-2 ring-status-success/40";
+                    chipStyle = "border-status-success/30 text-accent-on bg-emerald-700";
+                    statusIcon = <CheckCircle2 className="w-6 h-6 text-status-success shrink-0" />;
                   } else {
-                    cardStyle = "border-surface-border border-surface-border bg-surface-card text-content-secondary opacity-40";
-                    chipStyle = "border-surface-border text-content-secondary bg-[#F7F7F7]";
+                    cardStyle = "border-surface-border bg-surface-card text-content-secondary opacity-40";
+                    chipStyle = "border-surface-border text-content-secondary bg-surface-elevated";
                   }
                 }
               }
@@ -841,12 +649,12 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
                 <button
                   key={idx}
                   type="button"
-                  disabled={hasChecked}
+                  disabled={checking||hasChecked}
                   onClick={() => setSelectedOption(idx)}
-                  className={`w-full p-4 sm:p-5 rounded-2xl border-2 border-b-4 font-extrabold text-base sm:text-lg flex items-center justify-between transition-all cursor-pointer select-none active:border-b-2 active:translate-y-[2px] ${cardStyle}`}
+                  className={`crm-control w-full p-4 sm:p-5 border border-b font-bold text-base sm:text-lg flex items-center justify-between transition-all cursor-pointer select-none active:border-b-2  ${cardStyle}`}
                 >
                   <div className="flex items-center space-x-3.5">
-                    <span className={`w-8 h-8 rounded-xl border-2 font-bold text-sm flex items-center justify-center transition-all ${chipStyle}`}>
+                    <span className={`w-8 h-8 rounded-xl border font-bold text-sm flex items-center justify-center transition-all ${chipStyle}`}>
                       {idx + 1}
                     </span>
                     <span className="text-left leading-snug">{option}</span>
@@ -862,11 +670,11 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
       {/* Signature Duolingo Bottom Tray */}
       {currentQuestion && !isCompleted && !loading && (
         <div className={`fixed bottom-0 inset-x-0 border-t-2 py-5 px-4 sm:px-8 z-30 transition-all duration-200 ${
-          !hasChecked 
-            ? 'bg-surface-card border-surface-border' 
+          !hasChecked
+            ? 'bg-surface-card border-surface-border'
             : isAnswerCorrect
-            ? 'bg-[#D7FFB8] border-[#58CC02]/30'
-            : 'bg-[#FFDFE0] border-[#FF4B4B]/30'
+            ? 'bg-[var(--success-soft)] border-status-success/30'
+            : 'bg-[var(--danger-soft)] border-status-danger/30'
         }`}>
           <div className="max-w-4xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
             {!hasChecked ? (
@@ -874,16 +682,16 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
                 <div className="hidden sm:flex items-center space-x-2 text-sm font-bold text-content-secondary">
                   <span>Shortcut: Press [1] to [4], then [Enter]</span>
                 </div>
-                
+
                 <div className="w-full sm:w-auto flex justify-end">
                   <button
                     type="button"
-                    disabled={selectedOption === null}
+                    disabled={checking||selectedOption === null}
                     onClick={handleCheckAnswer}
-                    className={`w-full sm:w-44 py-3.5 px-8 rounded-2xl font-black text-base uppercase tracking-wider transition-all border-b-4 ${
+                    className={`crm-control w-full sm:w-44 py-3.5 px-8 font-bold text-base uppercase tracking-wider transition-all border-b ${
                       selectedOption !== null
-                        ? 'bg-[#58CC02] hover:bg-[#61E002] border-[#46A302] text-white cursor-pointer active:border-b-0 active:translate-y-1 shadow-sm'
-                        : 'bg-[#E5E5E5] border-[#CECECE] text-content-secondary cursor-not-allowed'
+                        ? 'bg-emerald-700 hover:bg-emerald-800 border-status-success/30 text-accent-on cursor-pointer   shadow-sm'
+                        : 'bg-surface-inset border-accent-border text-content-secondary cursor-not-allowed'
                     }`}
                   >
                     CHECK
@@ -896,15 +704,15 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
               // -------------------------------------------------------------
               <>
                 <div className="flex items-center space-x-4 w-full sm:w-auto">
-                  <div className="w-14 h-14 rounded-full bg-surface-card flex items-center justify-center text-[#58CC02] shadow-sm shrink-0">
-                    <CheckCircle2 className="w-9 h-9 fill-[#58CC02] text-white" />
+                  <div className="w-14 h-14 rounded-full bg-surface-card flex items-center justify-center text-status-success shadow-sm shrink-0">
+                    <CheckCircle2 className="w-9 h-9 fill-emerald-700 text-accent-on" />
                   </div>
                   <div>
-                    <h3 className="text-xl sm:text-2xl font-black text-[#58CC02]">
+                    <h3 className="text-xl sm:text-2xl font-bold text-status-success">
                       Nicely done!
                     </h3>
-                    <p className="text-xs sm:text-sm font-bold text-[#46A302]">
-                      {currentExplanation || '+30 XP • Practice in progress'}
+                    <p className="text-xs sm:text-sm font-bold text-status-success">
+                      {currentExplanation || 'Answer recorded'}
                     </p>
                   </div>
                 </div>
@@ -913,7 +721,7 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
                   type="button"
                   disabled={grading}
                   onClick={handleNextQuestion}
-                  className="w-full sm:w-44 py-3.5 px-8 rounded-2xl bg-[#58CC02] hover:bg-[#61E002] border-b-4 border-[#46A302] text-white font-black text-base uppercase tracking-wider transition-all active:border-b-0 active:translate-y-1 shadow-sm cursor-pointer shrink-0"
+                  className="crm-control w-full sm:w-44 py-3.5 px-8 bg-emerald-700 hover:bg-emerald-800 border-b border-status-success/30 text-accent-on font-bold text-base uppercase tracking-wider transition-all shadow-sm cursor-pointer shrink-0"
                 >
                   {currentIndex + 1 === questions.length ? (grading ? 'GRADING...' : 'FINISH') : 'CONTINUE'}
                 </button>
@@ -924,20 +732,20 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
               // -------------------------------------------------------------
               <>
                 <div className="flex items-center space-x-4 w-full sm:w-auto">
-                  <div className="w-14 h-14 rounded-full bg-surface-card flex items-center justify-center text-[#FF4B4B] shadow-sm shrink-0">
-                    <div className="w-9 h-9 rounded-full bg-[#FF4B4B] flex items-center justify-center">
-                      <X className="w-6 h-6 text-white stroke-[3]" />
+                  <div className="w-14 h-14 rounded-full bg-surface-card flex items-center justify-center text-status-danger shadow-sm shrink-0">
+                    <div className="w-9 h-9 rounded-full bg-rose-700 flex items-center justify-center">
+                      <X className="w-6 h-6 text-accent-on stroke-[3]" />
                     </div>
                   </div>
                   <div className="min-w-0 flex-1">
-                    <h3 className="text-xl sm:text-2xl font-black text-[#FF4B4B]">
+                    <h3 className="text-xl sm:text-2xl font-bold text-status-danger">
                       Incorrect
                     </h3>
-                    <p className="text-xs sm:text-sm font-extrabold text-[#EA2B2B]">
+                    <p className="text-xs sm:text-sm font-bold text-status-danger">
                       Correct answer: <span className="underline">{currentQuestion.options[currentQuestion.correctAnswerIndex ?? 0]}</span>
                     </p>
                     {currentExplanation && (
-                      <p className="text-[11px] font-semibold text-[#EA2B2B]/90 mt-0.5 line-clamp-1">
+                      <p className="text-[11px] font-semibold text-status-danger mt-0.5 line-clamp-1">
                         {currentExplanation}
                       </p>
                     )}
@@ -948,7 +756,7 @@ export const EnglishQuizModal = ({ isOpen = true, onClose, activeSession = null 
                   type="button"
                   disabled={grading}
                   onClick={handleNextQuestion}
-                  className="w-full sm:w-44 py-3.5 px-8 rounded-2xl bg-[#FF4B4B] hover:bg-[#FF3838] border-b-4 border-[#EA2B2B] text-white font-black text-base uppercase tracking-wider transition-all active:border-b-0 active:translate-y-1 shadow-sm cursor-pointer shrink-0"
+                  className="crm-control w-full sm:w-44 py-3.5 px-8 bg-rose-700 hover:bg-rose-800 border-b border-status-danger/30 text-accent-on font-bold text-base uppercase tracking-wider transition-all shadow-sm cursor-pointer shrink-0"
                 >
                   {currentIndex + 1 === questions.length ? (grading ? 'GRADING...' : 'FINISH') : 'CONTINUE'}
                 </button>

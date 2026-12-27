@@ -29,27 +29,27 @@ export class ErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#080c14] text-slate-100 flex flex-col items-center justify-center p-6 font-mono select-none">
-          <div className="w-full max-w-lg p-6 sm:p-8 rounded-2xl border border-rose-500/40 bg-slate-950/90 shadow-[0_0_50px_rgba(244,63,94,0.2)] text-center space-y-5">
-            <div className="w-16 h-16 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center mx-auto shadow-inner">
+        <div className="min-h-screen bg-surface-base text-content-primary flex flex-col items-center justify-center p-6 font-mono select-none">
+          <div className="w-full max-w-lg p-6 sm:p-8 rounded-2xl border border-status-danger/25 bg-surface-elevated shadow-card text-center space-y-5">
+            <div className="w-16 h-16 rounded-2xl bg-status-danger/10 border border-status-danger/25 text-status-danger flex items-center justify-center mx-auto shadow-inner">
               <ShieldAlert className="w-8 h-8" />
             </div>
 
             <div className="space-y-2">
-              <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs font-bold uppercase tracking-wider">
+              <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-status-danger/10 border border-status-danger/25 text-status-danger text-xs font-bold uppercase tracking-wider">
                 <AlertOctagon className="w-3.5 h-3.5" />
                 <span>Runtime Sentinel Interception</span>
               </div>
-              <h2 className="text-lg font-bold text-white tracking-tight">
+              <h2 className="text-lg font-bold text-content-primary tracking-tight">
                 Workstation Display Recovered
               </h2>
-              <p className="text-xs text-slate-400 leading-relaxed max-w-sm mx-auto">
+              <p className="text-xs text-content-secondary leading-relaxed max-w-sm mx-auto">
                 A client-side state discrepancy was intercepted. Click below to restore initial compliance modules and resume immediately.
               </p>
             </div>
 
             {this.state.error && (
-              <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 text-[11px] text-rose-300/80 text-left overflow-x-auto max-h-28">
+              <div className="p-3 rounded-xl bg-surface-card border border-surface-border text-[11px] text-status-danger text-left overflow-x-auto max-h-28">
                 {this.state.error.toString()}
               </div>
             )}
@@ -57,7 +57,7 @@ export class ErrorBoundary extends React.Component {
             <button
               type="button"
               onClick={this.handleResetAndReload}
-              className="w-full py-3 px-5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-slate-950 font-bold text-xs flex items-center justify-center space-x-2 shadow-[0_0_25px_rgba(6,182,212,0.35)] transition-all cursor-pointer"
+              className="crm-control w-full py-3 px-5 crm-primary font-bold text-xs flex items-center justify-center space-x-2 shadow-card transition-all cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
               <span>Reset State & Resume Workstation</span>

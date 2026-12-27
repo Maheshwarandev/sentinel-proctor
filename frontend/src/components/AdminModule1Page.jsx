@@ -1,14 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Terminal, 
-  Clock, 
-  Activity, 
-  CheckCircle2, 
-  AlertTriangle, 
-  RotateCcw, 
-  Sliders, 
-  ShieldCheck, 
-  Type, 
+import {
+  Terminal,
+  Clock,
+  Activity,
+  CheckCircle2,
+  AlertTriangle,
+  RotateCcw,
+  Sliders,
+  ShieldCheck,
+  Type,
   ArrowRight,
   FileCheck2,
   XCircle,
@@ -17,20 +17,20 @@ import {
 } from 'lucide-react';
 import { useForensics } from '../context/ForensicContext';
 import { PageHeader, StatCard, Card, CardHeader, CardBody, Badge, Button } from './ui';
-import { CyberNotificationPopup } from './CyberNotificationPopup';
 
 export const AdminModule1Page = () => {
-  const { 
-    tasks, 
-    strikes, 
-    resetStrikes, 
-    approveTask, 
-    flagTask, 
+  const {
+    tasks,
+    strikes,
+    resetStrikes,
+    approveTask,
+    flagTask,
     clearTask,
     submitKeyboardPractice,
-    notifications, 
-    checkTaskFromNotification 
+    notifications,
+    checkTaskFromNotification
   } = useForensics();
+  const {candidateStorage}=useForensics();
 
   const [toastMessage, setToastMessage] = useState(null);
   const [auditNote, setAuditNote] = useState('');
@@ -48,19 +48,16 @@ export const AdminModule1Page = () => {
   };
 
   // Word target configuration
-  const [wordTarget, setWordTarget] = useState(() => {
-    const saved = localStorage.getItem('module1_word_target');
-    return saved ? parseInt(saved, 10) : 300;
-  });
+  const {wordTarget, saveSettings} = useForensics();
   const [inputVal, setInputVal] = useState(wordTarget);
   const [feedback, setFeedback] = useState(null);
 
-  // Sync to localStorage
-  const handleSaveWordTarget = (val) => {
+  useEffect(()=>setInputVal(wordTarget),[wordTarget]);
+  const handleSaveWordTarget = async (val) => {
     const num = Math.max(50, Math.min(2000, parseInt(val, 10) || 300));
-    setWordTarget(num);
+    if (!await saveSettings({module1WordTarget:num})) return;
     setInputVal(num);
-    localStorage.setItem('module1_word_target', num.toString());
+
     setFeedback(`Target updated to ${num} words.`);
     setTimeout(() => setFeedback(null), 3500);
   };
@@ -69,37 +66,24 @@ export const AdminModule1Page = () => {
   const currentWords = textContent.trim().split(/\s+/).filter(Boolean).length;
   const progressPct = Math.min(100, Math.round((currentWords / wordTarget) * 100));
 
-  const handleResetKeyboardTask = () => {
+  const handleResetKeyboardTask = async () => {
     if (clearTask) {
-      clearTask('mod-1-keyboard');
+      if (!await clearTask('mod-1-keyboard')) return;
       showToast('Module 1 keyboard task reset to PENDING.');
     }
   };
 
-  const handleSimulateTyping = () => {
-    const sampleEssay = `The architecture of modern web applications relies on a clear separation of concerns between client-side interfaces and server-side services. Clients send HTTP requests containing headers and payload data to endpoints exposed by the server. In return, the server processes incoming requests, verifies authentication tokens, executes business logic, queries database storage layers, and returns structured JSON responses. Proctoring systems implement keystroke dynamics and forensic telemetry to ensure compliance during assessments. By analyzing typing cadence, inter-key latency, paste events, and blur events, the platform maintains academic integrity and detects unauthorized automation.`;
-    if (submitKeyboardPractice) {
-      submitKeyboardPractice(sampleEssay, {
-        wpm: 68,
-        durationSec: 240,
-        backspaceCount: 12,
-        pasteCount: 0
-      });
-      showToast('Sample candidate typing submission generated!');
-    }
-  };
-
-  const handleApprove = () => {
+  const handleApprove = async () => {
     if (approveTask) {
-      approveTask('mod-1-keyboard', auditNote.trim() || 'Verified typing quota & human keystroke telemetry.');
+      if (!await approveTask('mod-1-keyboard', auditNote.trim() || 'Verified typing quota & human keystroke telemetry.')) return;
       showToast('Module 1 typing verified and approved!');
       setAuditNote('');
     }
   };
 
-  const handleFlag = () => {
+  const handleFlag = async () => {
     if (flagTask) {
-      flagTask('mod-1-keyboard', auditNote.trim() || 'Typing cadence irregular or insufficient quota.');
+      if (!await flagTask('mod-1-keyboard', auditNote.trim() || 'Typing cadence irregular or insufficient quota.')) return;
       showToast('Module 1 flagged for violation.');
       setAuditNote('');
     }
@@ -107,17 +91,11 @@ export const AdminModule1Page = () => {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto font-sans">
-      {notifications?.length > 0 && (
-        <CyberNotificationPopup 
-          notifications={notifications} 
-          onCheckTask={checkTaskFromNotification} 
-        />
-      )}
 
       {/* Floating Action Toast */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-xl bg-slate-900 border border-cyan-500/40 text-cyan-300 shadow-2xl animate-in slide-in-from-bottom-5">
-          <Sparkles className="w-4 h-4 text-cyan-400 shrink-0" />
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-xl bg-surface-card border border-accent-border text-accent shadow-card animate-in slide-in-from-bottom-5">
+          <Sparkles className="w-4 h-4 text-accent shrink-0" />
           <span className="text-sm font-medium">{toastMessage}</span>
         </div>
       )}
@@ -126,8 +104,8 @@ export const AdminModule1Page = () => {
       <PageHeader
         badge={
           <div className="flex items-center space-x-2">
-            <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/25 text-xs font-mono font-bold">
-              <Terminal className="w-3.5 h-3.5 text-cyan-400" />
+            <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-accent/10 text-accent border border-accent-border text-xs font-mono font-bold">
+              <Terminal className="w-3.5 h-3.5 text-accent" />
               <span>MODULE 01 CONTROL CONSOLE</span>
             </span>
           </div>
@@ -143,13 +121,7 @@ export const AdminModule1Page = () => {
             >
               Reset Task
             </Button>
-            <Button
-              variant="primary"
-              icon={<Sparkles className="w-3.5 h-3.5" />}
-              onClick={handleSimulateTyping}
-            >
-              Simulate Typing
-            </Button>
+
           </div>
         }
       />
@@ -160,56 +132,56 @@ export const AdminModule1Page = () => {
           label="Target Word Quota"
           value={`${wordTarget} Words`}
           subtext="Configurable minimum words"
-          icon={<Type className="w-4 h-4 text-cyan-400" />}
+          icon={<Type className="w-4 h-4 text-accent" />}
         />
         <StatCard
           label="Current Candidate Words"
           value={`${currentWords} / ${wordTarget}`}
           subtext={`${progressPct}% of required quota`}
           progress={progressPct}
-          progressColor="bg-cyan-500"
-          icon={<Activity className="w-4 h-4 text-emerald-400" />}
+          progressColor="bg-accent-fill"
+          icon={<Activity className="w-4 h-4 text-status-success" />}
         />
         <StatCard
           label="Typing Cadence (Live)"
           value={`${keyboardTask.liveWpm || keyboardTask.wpm || (textContent ? 68 : 0)} WPM`}
           subtext="Net speed with keystroke cadence"
-          icon={<Clock className="w-4 h-4 text-amber-400" />}
+          icon={<Clock className="w-4 h-4 text-status-warning" />}
         />
         <StatCard
           label="Module Status"
-          value={keyboardTask.status === 'VERIFIED' ? 'Verified' : keyboardTask.status === 'FLAGGED' ? 'Flagged' : currentWords >= wordTarget ? 'Quota Met' : currentWords > 0 ? 'In Progress' : 'Pending'}
+          value={keyboardTask.status === 'VERIFIED' ? 'Verified' : keyboardTask.auditorVerdict === 'REJECTED' ? 'Flagged' : currentWords >= wordTarget ? 'Quota Met' : currentWords > 0 ? 'In Progress' : 'Pending'}
           subtext={keyboardTask.auditorVerdict ? `Verdict: ${keyboardTask.auditorVerdict}` : currentWords >= wordTarget ? 'Ready for supervisor audit' : 'Pending candidate submission'}
-          variant={keyboardTask.status === 'VERIFIED' ? 'success' : keyboardTask.status === 'FLAGGED' ? 'danger' : currentWords >= wordTarget ? 'success' : 'default'}
+          variant={keyboardTask.status === 'VERIFIED' ? 'success' : keyboardTask.auditorVerdict === 'REJECTED' ? 'danger' : currentWords >= wordTarget ? 'success' : 'default'}
           icon={<ShieldCheck className="w-4 h-4" />}
         />
       </div>
 
       {/* Two Column Layout: Word Quota Controls & Submission Review */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
+
         {/* Left Column: Configuration & Controls (5 Cols) */}
         <div className="lg:col-span-5 space-y-6">
-          
+
           {/* Word Target Configuration Card */}
           <Card>
-<CardHeader className="flex items-center justify-between border-b border-white/[0.06] pb-3">
+<CardHeader className="flex items-center justify-between border-b border-surface-border pb-3">
               <div className="flex items-center space-x-2">
-                <Sliders className="w-4 h-4 text-cyan-400" />
-                <h3 className="text-sm font-bold text-white">Target Word Quota Control</h3>
+                <Sliders className="w-4 h-4 text-accent" />
+                <h3 className="text-sm font-bold text-content-primary">Target Word Quota Control</h3>
               </div>
               <Badge variant="info">Real-Time Sync</Badge>
             </CardHeader>
 <CardBody className="space-y-4">
 
 
-            <p className="text-xs text-slate-400 leading-relaxed">
+            <p className="text-xs text-content-secondary leading-relaxed">
               Set the required word count for Module 1. The candidate typing terminal will display this counter (e.g. 0 / {wordTarget} words) and enforce quota completion before submission.
             </p>
 
             {/* Quick Preset Buttons */}
             <div>
-              <span className="text-[11px] font-semibold text-slate-400 block mb-2">
+              <span className="text-[11px] font-semibold text-content-secondary block mb-2">
                 Quick Presets:
               </span>
               <div className="grid grid-cols-4 gap-2">
@@ -218,10 +190,10 @@ export const AdminModule1Page = () => {
                     key={val}
                     type="button"
                     onClick={() => handleSaveWordTarget(val)}
-                    className={`py-2 px-2 rounded-xl text-xs font-mono font-bold border transition-all cursor-pointer text-center ${
+                    className={`crm-control py-2 px-2 text-xs font-mono font-bold border transition-all cursor-pointer text-center ${
                       wordTarget === val
-                        ? 'bg-cyan-500 text-slate-950 border-cyan-400 shadow-sm'
-                        : 'bg-slate-800/80 text-slate-300 border-white/[0.08] hover:bg-slate-700'
+                        ? 'crm-primary border-accent shadow-sm'
+                        : 'bg-surface-inset text-content-secondary border-surface-border hover:bg-accent-muted'
                     }`}
                   >
                     {val} w
@@ -232,7 +204,7 @@ export const AdminModule1Page = () => {
 
             {/* Custom Input Field */}
             <div className="pt-2">
-              <label className="text-[11px] font-semibold text-slate-300 block mb-1.5">
+              <label className="text-[11px] font-semibold text-content-secondary block mb-1.5">
                 Custom Word Target:
               </label>
               <div className="flex items-center space-x-2">
@@ -243,13 +215,13 @@ export const AdminModule1Page = () => {
                   step="25"
                   value={inputVal}
                   onChange={(e) => setInputVal(e.target.value)}
-                  className="flex-1 bg-slate-950 border border-white/[0.12] rounded-xl px-3 py-2 text-white font-mono text-sm focus:outline-none focus:border-cyan-500"
+                  className="flex-1 bg-surface-elevated border border-surface-border rounded-xl px-3 py-2 text-content-primary font-mono text-sm focus-visible:outline-accent focus:border-accent"
                   placeholder="300"
                 />
                 <button
                   type="button"
                   onClick={() => handleSaveWordTarget(inputVal)}
-                  className="px-4 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold rounded-xl transition-all cursor-pointer"
+                  className="crm-control px-4 py-2 crm-primary text-xs font-bold transition-all cursor-pointer"
                 >
                   Save
                 </button>
@@ -257,56 +229,56 @@ export const AdminModule1Page = () => {
             </div>
 
             {feedback && (
-              <div className="p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-cyan-300 text-xs font-mono flex items-center space-x-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400" />
+              <div className="p-2.5 rounded-xl bg-accent/10 border border-accent-border text-accent text-xs font-mono flex items-center space-x-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-accent" />
                 <span>{feedback}</span>
               </div>
             )}
-          
+
 </CardBody></Card>
 
           {/* Telemetry Rules & Safeguards */}
           <Card>
-<CardHeader className="flex items-center space-x-2 border-b border-white/[0.06] pb-3">
-              <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              <h3 className="text-sm font-bold text-white">Active Anti-Cheat Safeguards</h3>
+<CardHeader className="flex items-center space-x-2 border-b border-surface-border pb-3">
+              <ShieldCheck className="w-4 h-4 text-status-success" />
+              <h3 className="text-sm font-bold text-content-primary">Active Anti-Cheat Safeguards</h3>
             </CardHeader>
 <CardBody className="space-y-4">
 
-            <ul className="space-y-2 text-xs text-slate-400">
+            <ul className="space-y-2 text-xs text-content-secondary">
               <li className="flex items-start space-x-2">
-                <span className="text-emerald-400">✓</span>
+                <span className="text-status-success">✓</span>
                 <span><strong>Paste Interception:</strong> Automatic strike triggered if text is pasted into the terminal.</span>
               </li>
               <li className="flex items-start space-x-2">
-                <span className="text-emerald-400">✓</span>
+                <span className="text-status-success">✓</span>
                 <span><strong>Keystroke Telemetry:</strong> Verifies human typing intervals and flags non-human typing speeds (&gt;160 WPM).</span>
               </li>
               <li className="flex items-start space-x-2">
-                <span className="text-emerald-400">✓</span>
+                <span className="text-status-success">✓</span>
                 <span><strong>Window Blur Lock:</strong> Tracks tab switches and application blurs during the typing session.</span>
               </li>
             </ul>
-          
+
 </CardBody></Card>
 
         </div>
 
         {/* Right Column: Typed Content Draft & Verdict (7 Cols) */}
         <div className="lg:col-span-7 space-y-6">
-          
+
           <Card>
-<CardHeader className="flex items-center justify-between border-b border-white/[0.06] pb-3">
+<CardHeader className="flex items-center justify-between border-b border-surface-border pb-3">
               <div>
-                <h3 className="text-sm font-bold text-white">Candidate Typed Submission</h3>
-                <p className="text-xs text-slate-400 mt-0.5">Live content typed in fullscreen terminal</p>
+                <h3 className="text-sm font-bold text-content-primary">Candidate Typed Submission</h3>
+                <p className="text-xs text-content-secondary mt-0.5">Live content typed in fullscreen terminal</p>
               </div>
               <div className="flex items-center space-x-2">
-                <span className="text-xs font-mono text-cyan-400">
+                <span className="text-xs font-mono text-accent">
                   {currentWords} Words
                 </span>
-                <span className="text-slate-600">•</span>
-                <span className="text-xs font-mono text-slate-400">
+                <span className="text-content-secondary">•</span>
+                <span className="text-xs font-mono text-content-secondary">
                   {textContent.length} Characters
                 </span>
               </div>
@@ -315,45 +287,38 @@ export const AdminModule1Page = () => {
 
 
             {/* Typed Text Preview Box */}
-            <div className="rounded-xl bg-slate-950 border border-white/[0.08] p-4 min-h-[220px] max-h-[380px] overflow-y-auto font-mono text-xs text-slate-200 leading-relaxed whitespace-pre-wrap selection:bg-cyan-500 selection:text-slate-950">
+            <div className="rounded-xl bg-surface-elevated border border-surface-border p-4 min-h-[220px] max-h-[380px] overflow-y-auto font-mono text-xs text-content-primary leading-relaxed whitespace-pre-wrap selection:bg-accent-fill selection:text-accent-on">
               {textContent ? (
                 textContent
               ) : (
-                <div className="h-full flex flex-col items-center justify-center text-center text-slate-500 py-12">
-                  <Terminal className="w-8 h-8 text-slate-600 mb-2" />
-                  <p className="font-semibold text-slate-400">No typed content submitted yet</p>
-                  <p className="text-[11px] text-slate-500 mt-1 max-w-xs">
+                <div className="h-full flex flex-col items-center justify-center text-center text-content-muted py-12">
+                  <Terminal className="w-8 h-8 text-content-secondary mb-2" />
+                  <p className="font-semibold text-content-secondary">No typed content submitted yet</p>
+                  <p className="text-[11px] text-content-muted mt-1 max-w-xs">
                     When the candidate opens the Keyboard Practice terminal, typed sentences appear here live.
                   </p>
-                  <button
-                    type="button"
-                    onClick={handleSimulateTyping}
-                    className="mt-4 px-3.5 py-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/25 text-cyan-300 text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-                    <span>Simulate Candidate Typing (Test Flow)</span>
-                  </button>
+
                 </div>
               )}
             </div>
 
             {/* Auditor Verdict Controls */}
-            <div className="pt-3 border-t border-white/[0.06] space-y-3">
+            <div className="pt-3 border-t border-surface-border space-y-3">
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
                 <input
                   type="text"
                   placeholder="Supervisor audit notes / compliance comment..."
                   value={auditNote}
                   onChange={(e) => setAuditNote(e.target.value)}
-                  className="flex-1 px-3 py-2 text-xs rounded-xl bg-slate-950 border border-white/[0.1] text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
+                  className="flex-1 px-3 py-2 text-xs rounded-xl bg-surface-elevated border border-surface-border text-content-primary placeholder:text-content-muted focus-visible:outline-accent focus:border-accent"
                 />
 
                 <div className="flex items-center space-x-2 shrink-0">
                   <button
                     type="button"
                     onClick={handleFlag}
-                    disabled={!textContent}
-                    className="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-40 disabled:cursor-not-allowed text-rose-300 border border-rose-500/30 text-xs font-bold flex items-center justify-center space-x-1.5 transition-all cursor-pointer"
+                    disabled={keyboardTask.status!=='SUBMITTED'}
+                    className="crm-control px-3.5 py-2 bg-status-danger/10 hover:bg-status-danger/15 disabled:opacity-40 disabled:cursor-not-allowed text-status-danger border border-status-danger/25 text-xs font-bold flex items-center justify-center space-x-1.5 transition-all cursor-pointer"
                   >
                     <XCircle className="w-3.5 h-3.5" />
                     <span>Flag Violation</span>
@@ -362,8 +327,8 @@ export const AdminModule1Page = () => {
                   <button
                     type="button"
                     onClick={handleApprove}
-                    disabled={!textContent}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center justify-center space-x-1.5 transition-all cursor-pointer shadow-sm"
+                    disabled={keyboardTask.status!=='SUBMITTED'}
+                    className="crm-control px-4 py-2 crm-approve disabled:opacity-40 disabled:cursor-not-allowed text-xs font-bold flex items-center justify-center space-x-1.5 transition-all cursor-pointer shadow-sm"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>Approve Task</span>
@@ -372,15 +337,17 @@ export const AdminModule1Page = () => {
               </div>
             </div>
 
-          
+
 </CardBody></Card>
 
         </div>
 
       </div>
 
+      <PracticeStudio moduleId={1} />
     </div>
   );
 };
 
 export default AdminModule1Page;
+import PracticeStudio from './PracticeStudio';

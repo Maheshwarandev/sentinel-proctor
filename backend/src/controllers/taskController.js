@@ -1,10 +1,10 @@
+import {checkGemini} from '../services/geminiClient.js';
 import { Task } from '../models/Task.js';
 import { getIsConnected } from '../config/db.js';
 import { 
   getDailyTopicForDate, 
   generateFreshTopic, 
-  getGeminiTopicStatus, 
-  setRuntimeGeminiKey 
+  getGeminiTopicStatus
 } from '../services/dailyWritingTopicService.js';
 import { 
   getNextCollegeTroubleshootCase, 
@@ -180,7 +180,9 @@ export const createTask = async (req, res) => {
 export const getDailyWritingTopic = async (req, res) => {
   try {
     const dateKey = req.query.date || new Date().toISOString().split('T')[0];
-    const forceRefresh = req.query.refresh === 'true' || req.query.fresh === 'true';
+    const forceRefresh = req.user.role==='admin' && (req.query.refresh==='true'||req.query.fresh==='true');
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || (req.user.role!=='admin' && dateKey!==new Date().toISOString().slice(0,10)))
+      return res.status(400).json({message:'Choose today’s topic.'});
     const topic = await getDailyTopicForDate(dateKey, { forceRefresh });
     return res.status(200).json({
       success: true,
@@ -199,7 +201,7 @@ export const getDailyWritingTopic = async (req, res) => {
 
 export const generateNewWritingTopic = async (req, res) => {
   try {
-    const { category } = req.body || {};
+    const category=typeof req.body?.category==='string'?req.body.category.trim().slice(0,80):null;
     const topic = await generateFreshTopic({ category });
     return res.status(200).json({
       success: true,
@@ -232,11 +234,11 @@ export const updateGeminiKey = async (req, res) => {
     if (!apiKey || typeof apiKey !== 'string') {
       return res.status(400).json({ success: false, message: 'Invalid API key provided' });
     }
-    setRuntimeGeminiKey(apiKey);
+    await checkGemini(apiKey);
     const status = getGeminiTopicStatus();
-    return res.status(200).json({ success: true, message: 'Gemini API key updated', ...status });
+    return res.status(200).json({ success: true, message: 'Gemini key verified for this server session.', ...status });
   } catch (err) {
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(400).json({success:false,message:err.message,code:err.code});
   }
 };
 

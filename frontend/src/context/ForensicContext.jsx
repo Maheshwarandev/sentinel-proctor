@@ -1,3 +1,4 @@
+import {io} from 'socket.io-client';
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 
 const ForensicContext = createContext(null);
@@ -282,32 +283,78 @@ const startSirenAudio = () => {
   }
 };
 
-export const ForensicProvider = ({ children }) => {
-  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(() => {
-    return localStorage.getItem('forensic_admin_authenticated') === 'true';
+export const ForensicProvider = ({ children, account, candidateId, signOut }) => {
+  const scope='assessment:'+account.id+':'+candidateId+':';
+  const [syncError,setSyncError]=useState('');
+  const [candidateStorage]=useState(()=>{
+    // Keep assessment contents in this session. Separate candidate settings on shared devices.
+    const memory=new Map();
+    const transient=key=>key.startsWith('forensic_')&&!key.includes('theme');
+    return {
+      getItem(key){
+        if(transient(key))return memory.get(key)??null;
+        try{return window.localStorage.getItem(scope+key)}catch{return null}
+      },
+      setItem(key,value){
+        if(transient(key)){memory.set(key,String(value));return}
+        try{window.localStorage.setItem(scope+key,String(value))}catch{}
+      },
+      removeItem(key){
+        memory.delete(key);
+        try{window.localStorage.removeItem(scope+key)}catch{}
+      }
+    };
   });
-
-  const [role, setRole] = useState(() => {
-    const isAuthed = localStorage.getItem('forensic_admin_authenticated') === 'true';
-    if (isAuthed && window.location.pathname.startsWith('/admin')) {
-      return 'admin';
+  async function syncRequest(url,options={}){
+    try{
+      const response=await fetch(url,{...options,headers:{...options.headers,'X-Candidate-Id':candidateId,'X-Account-Id':account.id}});
+      if(!response.ok){
+        const body=await response.clone().json().catch(()=>({}));
+        setSyncError(body.message||'Assessment sync failed. Refresh the page to check your account.');
+        if(options.method==='POST')fetchServerSyncState(true);
+        throw new Error(body.message || 'Assessment update failed');
+      }
+      if(options.method==='POST')setSyncError('');
+      return response;
+    }catch(error){
+      setSyncError(previous=>previous||'Connection lost. Check your submission and retry.');
+      throw error;
     }
-    return 'subject';
-  });
+  }
+  const [settingsReady,setSettingsReady]=useState(false);
+  const [zone,setZone]=useState();
+  const [completedDays,setCompletedDays]=useState([]);
+  const [drillProgress,setDrillProgress]=useState({});
+  const [module4Override,setModule4Override]=useState(true);
+  const [wordTarget,setWordTarget]=useState(300);
+  const updates=useRef(Promise.resolve());
+  function sendUpdate(path,body,method='POST') {
+    const send=async()=>{
+      await syncRequest('/api/sync/'+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      await fetchServerSyncState(true);
+      return true;
+    };
+    updates.current=updates.current.then(send).catch(()=>false);
+    return updates.current;
+  }
+  const saveSettings=patch=>sendUpdate('settings',patch);
+  const saveDrill=patch=>sendUpdate('drills',patch);
+  const isAdminAuthenticated=account.role==='admin';
+  const [role,setRole]=useState(isAdminAuthenticated?'admin':'subject');
 
   const [tasks, setTasks] = useState(() => {
-    const isCleaned = localStorage.getItem('forensic_clean_empty_state_v4');
+    const isCleaned = candidateStorage.getItem('forensic_clean_empty_state_v4');
     if (!isCleaned) {
-      localStorage.removeItem('forensic_tasks_state');
-      localStorage.removeItem('forensic_notifications_state');
-      localStorage.removeItem('forensic_strikes_count');
-      localStorage.removeItem('forensic_red_lockdown');
-      localStorage.removeItem('forensic_active_breach');
-      localStorage.setItem('forensic_clean_empty_state_v4', 'true');
+      candidateStorage.removeItem('forensic_tasks_state');
+      candidateStorage.removeItem('forensic_notifications_state');
+      candidateStorage.removeItem('forensic_strikes_count');
+      candidateStorage.removeItem('forensic_red_lockdown');
+      candidateStorage.removeItem('forensic_active_breach');
+      candidateStorage.setItem('forensic_clean_empty_state_v4', 'true');
       return INITIAL_TASKS;
     }
     try {
-      const saved = localStorage.getItem('forensic_tasks_state');
+      const saved = candidateStorage.getItem('forensic_tasks_state');
       if (!saved) return INITIAL_TASKS;
       const parsed = JSON.parse(saved);
       if (Array.isArray(parsed) && parsed.length >= 3 && parsed[0]?.id) {
@@ -325,11 +372,11 @@ export const ForensicProvider = ({ children }) => {
 
   const [notifications, setNotifications] = useState(() => {
     try {
-      const isCleaned = localStorage.getItem('forensic_clean_empty_state_v4');
+      const isCleaned = candidateStorage.getItem('forensic_clean_empty_state_v4');
       if (!isCleaned) {
         return INITIAL_NOTIFICATIONS;
       }
-      const saved = localStorage.getItem('forensic_notifications_state');
+      const saved = candidateStorage.getItem('forensic_notifications_state');
       if (!saved) return INITIAL_NOTIFICATIONS;
       const parsed = JSON.parse(saved);
       return Array.isArray(parsed) ? parsed : INITIAL_NOTIFICATIONS;
@@ -342,14 +389,14 @@ export const ForensicProvider = ({ children }) => {
   const [adminActiveTab, setAdminActiveTab] = useState('finished');
   const [selectedTaskId, setSelectedTaskId] = useState('mod-1-keyboard');
   const [strikes, setStrikes] = useState(() => {
-    const saved = localStorage.getItem('forensic_strikes_count');
+    const saved = candidateStorage.getItem('forensic_strikes_count');
     return saved ? parseInt(saved, 10) : 0;
   });
 
   // DAILY SUBMISSION ARCHIVE STATE
   const [archive, setArchive] = useState(() => {
     try {
-      const saved = localStorage.getItem('forensic_archive_state');
+      const saved = candidateStorage.getItem('forensic_archive_state');
       return saved ? JSON.parse(saved) : [];
     } catch (e) {
       return [];
@@ -362,79 +409,34 @@ export const ForensicProvider = ({ children }) => {
   const getTodayDateKey = () => new Date().toISOString().split('T')[0];
 
   const [lastCompletedDateKey, setLastCompletedDateKey] = useState(() => {
-    return localStorage.getItem('forensic_last_completed_date') || null;
+    return candidateStorage.getItem('forensic_last_completed_date') || null;
   });
 
   const isAllTasksCompleted = tasks.length > 0 && tasks.every(t => t.status === 'SUBMITTED' || t.status === 'VERIFIED');
 
-  // Unlock tasks for tomorrow (or manual admin trigger)
-  const unlockNewDayTasks = () => {
-    const resetTasks = INITIAL_TASKS.map(t => ({
-      ...t,
-      status: 'PENDING',
-      submissionText: '',
-      telemetry: null,
-      submittedAt: null,
-      auditorVerdict: null,
-      auditorNotes: '',
-      image: null,
-      fileName: '',
-      fileSize: '',
-      hash: null,
-      ocrData: null,
-      exifData: null
-    }));
-
-    setTasks(resetTasks);
-    setLastCompletedDateKey(null);
-    localStorage.removeItem('forensic_last_completed_date');
-    localStorage.setItem('forensic_tasks_state', JSON.stringify(resetTasks));
-
-    if (broadcastChannelRef.current) {
-      broadcastChannelRef.current.postMessage({
-        type: 'NEW_DAY_UNLOCKED',
-        tasks: resetTasks
-      });
-    }
-  };
-
-  // Automatic midnight / next-day unlock detector:
-  useEffect(() => {
-    const checkDailyReset = () => {
-      const today = getTodayDateKey();
-      const savedCompletedDate = localStorage.getItem('forensic_last_completed_date');
-      
-      // If we had completed yesterday's session and now a new day has arrived:
-      if (savedCompletedDate && savedCompletedDate !== today) {
-        console.log('[Daily Discipline Engine] New calendar day detected! Unlocking tomorrow tasks for today...');
-        unlockNewDayTasks();
-      }
-    };
-
-    checkDailyReset();
-    const interval = setInterval(checkDailyReset, 15000); // Check every 15 seconds
-    return () => clearInterval(interval);
-  }, []);
+  // Only the server opens a new day after supervisor approval.
+  const unlockNewDayTasks=()=>fetchServerSyncState(true);
 
   // When all 3 tasks become completed, record today as completed
   useEffect(() => {
     if (isAllTasksCompleted) {
       const today = getTodayDateKey();
       setLastCompletedDateKey(today);
-      localStorage.setItem('forensic_last_completed_date', today);
+      candidateStorage.setItem('forensic_last_completed_date', today);
     }
   }, [isAllTasksCompleted]);
 
   // KEYBOARD PRACTICE SET TARGET TIME (MINUTES)
   const [keyboardTargetMinutes, setKeyboardTargetMinutes] = useState(() => {
-    const saved = localStorage.getItem('forensic_target_keyboard_mins');
+    const saved = candidateStorage.getItem('forensic_target_keyboard_mins');
     return saved ? parseInt(saved, 10) : 10;
   });
 
   const updateKeyboardTargetMinutes = (mins) => {
     const parsed = Math.max(1, parseInt(mins, 10) || 10);
+    saveSettings({keyboardTargetMinutes:parsed});
     setKeyboardTargetMinutes(parsed);
-    localStorage.setItem('forensic_target_keyboard_mins', parsed.toString());
+    candidateStorage.setItem('forensic_target_keyboard_mins', parsed.toString());
     if (broadcastChannelRef.current) {
       broadcastChannelRef.current.postMessage({
         type: 'TARGET_TIME_UPDATED',
@@ -445,14 +447,14 @@ export const ForensicProvider = ({ children }) => {
 
   // MODULE 2: ENGLISH ASSESSMENT QUESTION LIMIT
   const [module2QuestionLimit, setModule2QuestionLimit] = useState(() => {
-    const saved = localStorage.getItem('forensic_module2_question_limit');
+    const saved = candidateStorage.getItem('forensic_module2_question_limit');
     return saved ? parseInt(saved, 10) : 50;
   });
 
   const updateModule2QuestionLimit = async (limit) => {
     const parsed = Math.max(3, Math.min(100, parseInt(limit, 10) || 50));
     setModule2QuestionLimit(parsed);
-    localStorage.setItem('forensic_module2_question_limit', parsed.toString());
+    candidateStorage.setItem('forensic_module2_question_limit', parsed.toString());
 
     // 1. Broadcast locally across browser tabs
     if (broadcastChannelRef.current) {
@@ -464,33 +466,20 @@ export const ForensicProvider = ({ children }) => {
       } catch (e) {}
     }
 
-    // 2. Sync to backend for remote candidate laptop
-    try {
-      await fetch('/api/sync/settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ module2QuestionLimit: parsed })
-      });
-      await fetch('/api/quiz/settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ questionLimit: parsed })
-      });
-    } catch (err) {
-      console.warn('Failed to sync question limit to server:', err);
-    }
+    return saveSettings({module2QuestionLimit:parsed});
   };
 
   // MODULE 2: SUPERVISOR DAY PROGRESS CONTROLLER
   const [module2UnlockedDay, setModule2UnlockedDay] = useState(() => {
-    const saved = localStorage.getItem('module2_unlocked_day');
+    const saved = candidateStorage.getItem('module2_unlocked_day');
     return saved ? Math.max(1, parseInt(saved, 10)) : 1;
   });
 
   const resetModule2ToDay1 = () => {
+    saveSettings({module2UnlockedDay:1,resetDays:true});
     setModule2UnlockedDay(1);
-    localStorage.setItem('module2_unlocked_day', '1');
-    localStorage.setItem('module2_completed_days', '[]');
+    candidateStorage.setItem('module2_unlocked_day', '1');
+    candidateStorage.setItem('module2_completed_days', '[]');
     if (broadcastChannelRef.current) {
       try {
         broadcastChannelRef.current.postMessage({
@@ -504,8 +493,9 @@ export const ForensicProvider = ({ children }) => {
 
   const updateModule2UnlockedDay = (day) => {
     const parsed = Math.max(1, Math.min(30, parseInt(day, 10) || 1));
+    saveSettings({module2UnlockedDay:parsed});
     setModule2UnlockedDay(parsed);
-    localStorage.setItem('module2_unlocked_day', parsed.toString());
+    candidateStorage.setItem('module2_unlocked_day', parsed.toString());
     if (broadcastChannelRef.current) {
       try {
         broadcastChannelRef.current.postMessage({
@@ -516,25 +506,24 @@ export const ForensicProvider = ({ children }) => {
     }
   };
 
-  // MODULE 2: 7:00 PM – 10:00 PM ACCESS WINDOW POLICY
-  const [module2WindowEnabled, setModule2WindowEnabled] = useState(() => {
-    return localStorage.getItem('module2_window_enabled') !== 'false'; // default true
-  });
+  // Time-window locks disabled across the project — assessments stay open 24/7.
+  const [module2WindowEnabled, setModule2WindowEnabled] = useState(false);
   const [module2WindowStartHour, setModule2WindowStartHour] = useState(() => {
-    const saved = localStorage.getItem('module2_window_start_hour');
+    const saved = candidateStorage.getItem('module2_window_start_hour');
     return saved ? parseInt(saved, 10) : 19; // 7 PM (19:00)
   });
   const [module2WindowEndHour, setModule2WindowEndHour] = useState(() => {
-    const saved = localStorage.getItem('module2_window_end_hour');
+    const saved = candidateStorage.getItem('module2_window_end_hour');
     return saved ? parseInt(saved, 10) : 22; // 10 PM (22:00)
   });
   const [module2AdminBypass, setModule2AdminBypass] = useState(() => {
-    return localStorage.getItem('module2_admin_bypass') === 'true'; // default false
+    return candidateStorage.getItem('module2_admin_bypass') === 'true'; // default false
   });
 
   const updateModule2WindowEnabled = (enabled) => {
+    saveSettings({module2WindowEnabled:enabled});
     setModule2WindowEnabled(enabled);
-    localStorage.setItem('module2_window_enabled', enabled ? 'true' : 'false');
+    candidateStorage.setItem('module2_window_enabled', enabled ? 'true' : 'false');
     if (broadcastChannelRef.current) {
       try {
         broadcastChannelRef.current.postMessage({
@@ -549,8 +538,9 @@ export const ForensicProvider = ({ children }) => {
   };
 
   const updateModule2AdminBypass = (bypass) => {
+    saveSettings({module2AdminBypass:bypass});
     setModule2AdminBypass(bypass);
-    localStorage.setItem('module2_admin_bypass', bypass ? 'true' : 'false');
+    candidateStorage.setItem('module2_admin_bypass', bypass ? 'true' : 'false');
     if (broadcastChannelRef.current) {
       try {
         broadcastChannelRef.current.postMessage({
@@ -565,12 +555,13 @@ export const ForensicProvider = ({ children }) => {
   };
 
   const updateModule2WindowHours = (startHour, endHour) => {
-    const s = Math.max(0, Math.min(23, parseInt(startHour, 10) || 19));
-    const e = Math.max(0, Math.min(23, parseInt(endHour, 10) || 22));
+    const s = Math.max(0, Math.min(23, Number(startHour)));
+    const e = Math.max(0, Math.min(23, Number(endHour)));
+    saveSettings({module2WindowStartHour:s,module2WindowEndHour:e});
     setModule2WindowStartHour(s);
     setModule2WindowEndHour(e);
-    localStorage.setItem('module2_window_start_hour', s.toString());
-    localStorage.setItem('module2_window_end_hour', e.toString());
+    candidateStorage.setItem('module2_window_start_hour', s.toString());
+    candidateStorage.setItem('module2_window_end_hour', e.toString());
     if (broadcastChannelRef.current) {
       try {
         broadcastChannelRef.current.postMessage({
@@ -601,45 +592,31 @@ export const ForensicProvider = ({ children }) => {
 
     const formattedWindow = `${formatHour12(module2WindowStartHour)} – ${formatHour12(module2WindowEndHour)}`;
 
-    if (!module2WindowEnabled || module2AdminBypass) {
-      return {
-        isActive: true,
-        isBypassed: module2AdminBypass,
-        isEnabled: module2WindowEnabled,
-        startHour: module2WindowStartHour,
-        endHour: module2WindowEndHour,
-        formattedWindow,
-        statusLabel: 'BYPASS_ACTIVE',
-        countdownText: 'Admin Testing Bypass Active',
-        secondsUntilOpen: 0,
-        secondsUntilClose: 0,
-        countdownOpen: '00:00:00',
-        countdownClose: '00:00:00'
-      };
-    }
+    return {
+      isActive: true,
+      isBypassed: true,
+      isEnabled: false,
+      startHour: module2WindowStartHour,
+      endHour: module2WindowEndHour,
+      formattedWindow: 'Open 24/7',
+      statusLabel: 'ACTIVE',
+      countdownText: 'Open 24/7',
+      secondsUntilOpen: 0,
+      secondsUntilClose: 0,
+      countdownOpen: '00:00:00',
+      countdownClose: '00:00:00'
+    };
 
-    const curHour = now.getHours();
-    const curMin = now.getMinutes();
-    const curSec = now.getSeconds();
+    const [curHour,curMin,curSec] = new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(now).split(':').map(Number);
+
     const curSecondsOfDay = curHour * 3600 + curMin * 60 + curSec;
 
     const startSeconds = module2WindowStartHour * 3600;
     const endSeconds = module2WindowEndHour * 3600;
 
-    const isActive = curSecondsOfDay >= startSeconds && curSecondsOfDay < endSeconds;
-
-    let secondsUntilOpen = 0;
-    let secondsUntilClose = 0;
-
-    if (isActive) {
-      secondsUntilClose = Math.max(0, endSeconds - curSecondsOfDay);
-    } else if (curSecondsOfDay < startSeconds) {
-      secondsUntilOpen = Math.max(0, startSeconds - curSecondsOfDay);
-    } else {
-      // Past endHour (after 10 PM), next window opens tomorrow at startHour
-      secondsUntilOpen = Math.max(0, (24 * 3600 - curSecondsOfDay) + startSeconds);
-    }
-
+    const isActive = true;
+    const secondsUntilOpen = 0;
+    const secondsUntilClose = 0;
     return {
       isActive,
       isBypassed: false,
@@ -657,12 +634,12 @@ export const ForensicProvider = ({ children }) => {
 
   // RED LOCKDOWN ALARM THEME STATE (Strict persistence - requires supervisor disarm)
   const [isRedLockdownActive, setIsRedLockdownActive] = useState(() => {
-    return localStorage.getItem('forensic_red_lockdown') === 'true';
+    return candidateStorage.getItem('forensic_red_lockdown') === 'true';
   });
 
   const [activeBreach, setActiveBreach] = useState(() => {
     try {
-      const saved = localStorage.getItem('forensic_active_breach');
+      const saved = candidateStorage.getItem('forensic_active_breach');
       return saved ? JSON.parse(saved) : null;
     } catch (err) {
       return null;
@@ -672,7 +649,7 @@ export const ForensicProvider = ({ children }) => {
   // ALARM BREACH INCIDENT HISTORY
   const [alarmHistory, setAlarmHistory] = useState(() => {
     try {
-      const saved = localStorage.getItem('forensic_alarm_history');
+      const saved = candidateStorage.getItem('forensic_alarm_history');
       return saved ? JSON.parse(saved) : [];
     } catch (err) {
       console.error('Error loading forensic_alarm_history:', err);
@@ -682,18 +659,14 @@ export const ForensicProvider = ({ children }) => {
 
   // POSITIVE REINFORCEMENT MOMENTUM ENGINE (Daily Streaks & Trust Score)
   const [currentStreak, setCurrentStreak] = useState(() => {
-    const saved = localStorage.getItem('forensic_current_streak');
+    const saved = candidateStorage.getItem('forensic_current_streak');
     return saved ? parseInt(saved, 10) : 0;
   });
 
   const [trustScore, setTrustScore] = useState(() => {
-    const saved = localStorage.getItem('forensic_trust_score');
+    const saved = candidateStorage.getItem('forensic_trust_score');
     return saved ? parseInt(saved, 10) : 100;
   });
-
-  // SYSTEM THEME IS PERMANENTLY LOCKED TO CYBER DARK
-  const [theme] = useState('dark');
-  const setTheme = () => {};
 
   const [isSirenMuted, setIsSirenMuted] = useState(false);
 
@@ -703,41 +676,33 @@ export const ForensicProvider = ({ children }) => {
 
   // Sync streaks & trust score to local storage
   useEffect(() => {
-    localStorage.setItem('forensic_current_streak', currentStreak.toString());
+    candidateStorage.setItem('forensic_current_streak', currentStreak.toString());
   }, [currentStreak]);
 
   useEffect(() => {
-    localStorage.setItem('forensic_trust_score', trustScore.toString());
+    candidateStorage.setItem('forensic_trust_score', trustScore.toString());
   }, [trustScore]);
 
   // Sync to local storage
   useEffect(() => {
-    localStorage.setItem('forensic_role', role);
+    candidateStorage.setItem('forensic_role', role);
   }, [role]);
 
   useEffect(() => {
-    localStorage.setItem('forensic_tasks_state', JSON.stringify(tasks));
+    candidateStorage.setItem('forensic_tasks_state', JSON.stringify(tasks));
   }, [tasks]);
 
   useEffect(() => {
-    localStorage.setItem('forensic_notifications_state', JSON.stringify(notifications));
+    candidateStorage.setItem('forensic_notifications_state', JSON.stringify(notifications));
   }, [notifications]);
 
   useEffect(() => {
-    localStorage.setItem('forensic_strikes_count', strikes.toString());
+    candidateStorage.setItem('forensic_strikes_count', strikes.toString());
   }, [strikes]);
 
   useEffect(() => {
-    localStorage.setItem('forensic_archive_state', JSON.stringify(archive));
+    candidateStorage.setItem('forensic_archive_state', JSON.stringify(archive));
   }, [archive]);
-
-  // Permanently enforce dark theme on HTML root
-  useEffect(() => {
-    localStorage.setItem('forensic_theme', 'dark');
-    document.documentElement.setAttribute('data-theme', 'dark');
-    document.documentElement.classList.add('theme-dark');
-    document.documentElement.classList.remove('theme-light');
-  }, []);
 
   // Sync Red Lockdown flag to document.body
   useEffect(() => {
@@ -770,7 +735,7 @@ export const ForensicProvider = ({ children }) => {
   // Set up BroadcastChannel for real-time multi-tab synchronization
   useEffect(() => {
     try {
-      broadcastChannelRef.current = new BroadcastChannel('forensic_sync_channel');
+      broadcastChannelRef.current = new BroadcastChannel(scope+'sync');
       broadcastChannelRef.current.onmessage = (event) => {
         const data = event.data;
         if (data?.type === 'TASK_SUBMITTED') {
@@ -793,7 +758,7 @@ export const ForensicProvider = ({ children }) => {
               if (prev.some(x => x.id === data.breach.id)) return prev;
               const updated = [data.breach, ...prev].slice(0, 50);
               try {
-                localStorage.setItem('forensic_alarm_history', JSON.stringify(updated));
+                candidateStorage.setItem('forensic_alarm_history', JSON.stringify(updated));
               } catch (e) {}
               return updated;
             });
@@ -819,14 +784,14 @@ export const ForensicProvider = ({ children }) => {
               return item;
             });
             try {
-              localStorage.setItem('forensic_alarm_history', JSON.stringify(updated));
+              candidateStorage.setItem('forensic_alarm_history', JSON.stringify(updated));
             } catch (e) {}
             return updated;
           });
         } else if (data?.type === 'ALARM_HISTORY_CLEARED') {
           setAlarmHistory([]);
           try {
-            localStorage.removeItem('forensic_alarm_history');
+            candidateStorage.removeItem('forensic_alarm_history');
           } catch (e) {}
         } else if (data?.type === 'TARGET_TIME_UPDATED') {
           if (data.targetMinutes) {
@@ -836,7 +801,7 @@ export const ForensicProvider = ({ children }) => {
           if (data.module2QuestionLimit) {
             setModule2QuestionLimit(data.module2QuestionLimit);
             try {
-              localStorage.setItem('forensic_module2_question_limit', data.module2QuestionLimit.toString());
+              candidateStorage.setItem('forensic_module2_question_limit', data.module2QuestionLimit.toString());
             } catch (e) {}
           }
         } else if (data?.type === 'STREAK_UPDATED') {
@@ -877,7 +842,9 @@ export const ForensicProvider = ({ children }) => {
       console.warn('BroadcastChannel not supported:', e);
     }
 
-    const handleStorageChange = (e) => {
+    const handleStorageChange = (event) => {
+      if(!event.key?.startsWith(scope))return;
+      const e={key:event.key.slice(scope.length),newValue:event.newValue};
       if (e.key === 'module2_unlocked_day') {
         const val = e.newValue ? parseInt(e.newValue, 10) : 1;
         setModule2UnlockedDay(val);
@@ -942,22 +909,51 @@ export const ForensicProvider = ({ children }) => {
 
   // REAL-TIME MULTI-DEVICE NETWORK SYNCHRONIZATION ENGINE
   // Connects Candidate (Laptop 2) and Admin / CCTV Supervisor (Laptop 1) via Backend API
-  const fetchServerSyncState = async () => {
+  const fetchServerSyncState = async (force = false) => {
     try {
-      const res = await fetch('/api/sync/state');
+      const res = await syncRequest('/api/sync/state');
       if (!res.ok) return;
       const json = await res.json();
       if (!json?.success || !json?.data) return;
 
       const serverData = json.data;
-      if (json.version > lastSyncedVersionRef.current) {
+      if (json.version < lastSyncedVersionRef.current) return;
+      if (force || json.version > lastSyncedVersionRef.current) {
+        setSettingsReady(true);
+        setModule2WindowEnabled(serverData.module2WindowEnabled);
+        setModule2WindowStartHour(serverData.module2WindowStartHour);
+        setModule2WindowEndHour(serverData.module2WindowEndHour);
+        setModule2AdminBypass(serverData.module2AdminBypass);
+        setModule2UnlockedDay(serverData.module2UnlockedDay);
+        setKeyboardTargetMinutes(serverData.keyboardTargetMinutes);
+        setWordTarget(serverData.module1WordTarget);
+        setZone(serverData.timeZone);
+        setArchive(serverData.archive || []);
+        setCompletedDays(serverData.completedDays || []);
+        setModule4Override(serverData.module4Override);
+        setDrillProgress(serverData.drillProgress || {});
+        candidateStorage.setItem('module2_completed_days',JSON.stringify(serverData.completedDays||[]));
+        candidateStorage.setItem('module1_word_target',String(serverData.module1WordTarget));
         lastSyncedVersionRef.current = json.version;
 
         if (Array.isArray(serverData.tasks) && serverData.tasks.length > 0) {
-          setTasks(serverData.tasks);
-          try {
-            localStorage.setItem('forensic_tasks_state', JSON.stringify(serverData.tasks));
-          } catch (e) {}
+          setTasks(prevTasks => {
+            const serverTaskMap = new Map(serverData.tasks.map(t => [t.id, t]));
+            const merged = (prevTasks || []).map(localTask => {
+              const serverTask = serverTaskMap.get(localTask.id);
+              if (!serverTask) return localTask;
+              return serverTask;
+            });
+            serverData.tasks.forEach(st => {
+              if (!merged.some(m => m.id === st.id)) {
+                merged.push(st);
+              }
+            });
+            try {
+              candidateStorage.setItem('forensic_tasks_state', JSON.stringify(merged));
+            } catch (e) {}
+            return merged;
+          });
         }
 
         if (Array.isArray(serverData.notifications)) {
@@ -965,7 +961,7 @@ export const ForensicProvider = ({ children }) => {
             const existingIds = new Set(prev.map(n => n.id));
             const brandNew = serverData.notifications.filter(n => !existingIds.has(n.id));
             try {
-              localStorage.setItem('forensic_notifications_state', JSON.stringify(serverData.notifications));
+              candidateStorage.setItem('forensic_notifications_state', JSON.stringify(serverData.notifications));
             } catch (e) {}
             return serverData.notifications;
           });
@@ -974,28 +970,28 @@ export const ForensicProvider = ({ children }) => {
         if (typeof serverData.strikes === 'number') {
           setStrikes(serverData.strikes);
           try {
-            localStorage.setItem('forensic_strikes_count', serverData.strikes.toString());
+            candidateStorage.setItem('forensic_strikes_count', serverData.strikes.toString());
           } catch (e) {}
         }
 
         if (typeof serverData.module2QuestionLimit === 'number' && serverData.module2QuestionLimit > 0) {
           setModule2QuestionLimit(serverData.module2QuestionLimit);
           try {
-            localStorage.setItem('forensic_module2_question_limit', serverData.module2QuestionLimit.toString());
+            candidateStorage.setItem('forensic_module2_question_limit', serverData.module2QuestionLimit.toString());
           } catch (e) {}
         }
 
         if (typeof serverData.currentStreak === 'number') {
           setCurrentStreak(serverData.currentStreak);
           try {
-            localStorage.setItem('forensic_current_streak', serverData.currentStreak.toString());
+            candidateStorage.setItem('forensic_current_streak', serverData.currentStreak.toString());
           } catch (e) {}
         }
 
         if (typeof serverData.trustScore === 'number') {
           setTrustScore(serverData.trustScore);
           try {
-            localStorage.setItem('forensic_trust_score', serverData.trustScore.toString());
+            candidateStorage.setItem('forensic_trust_score', serverData.trustScore.toString());
           } catch (e) {}
         }
 
@@ -1003,13 +999,13 @@ export const ForensicProvider = ({ children }) => {
           setIsRedLockdownActive(serverData.isRedLockdown);
           setActiveBreach(serverData.activeBreach || null);
           if (serverData.isRedLockdown) {
-            localStorage.setItem('forensic_red_lockdown', 'true');
+            candidateStorage.setItem('forensic_red_lockdown', 'true');
             if (serverData.activeBreach) {
-              localStorage.setItem('forensic_active_breach', JSON.stringify(serverData.activeBreach));
+              candidateStorage.setItem('forensic_active_breach', JSON.stringify(serverData.activeBreach));
             }
           } else {
-            localStorage.removeItem('forensic_red_lockdown');
-            localStorage.removeItem('forensic_active_breach');
+            candidateStorage.removeItem('forensic_red_lockdown');
+            candidateStorage.removeItem('forensic_active_breach');
           }
         }
       }
@@ -1018,49 +1014,62 @@ export const ForensicProvider = ({ children }) => {
     }
   };
 
-  useEffect(() => {
-    // 1. Auto-push any locally submitted tasks that may have been submitted before server sync was active
+  // Explicit sync method to guarantee all submitted work reaches the server
+  const syncAllTasksToServer = async () => {
     try {
-      const savedTasks = localStorage.getItem('forensic_tasks_state');
-      if (savedTasks) {
-        const parsed = JSON.parse(savedTasks);
-        if (Array.isArray(parsed)) {
-          parsed.forEach(t => {
-            if (t.status === 'SUBMITTED' || t.status === 'VERIFIED') {
-              fetch('/api/sync/task-submit', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  taskId: t.id,
-                  taskData: t,
-                  notification: {
-                    id: `notif-sync-${t.id}`,
-                    taskId: t.id,
-                    taskTitle: t.title,
-                    moduleName: t.id === 'mod-1-keyboard' ? 'Module 1' : t.id === 'mod-2-duolingo' ? 'Module 2' : 'Module 3',
-                    type: t.type,
-                    message: `Subject submitted ${t.title}. Artifact ready for audit.`,
-                    timestamp: t.submittedAt || new Date().toISOString(),
-                    read: false,
-                    snippet: t.submissionText ? `Words: ${t.submissionText.trim().split(/\s+/).length}` : 'Task Submitted'
-                  }
-                })
-              }).then(r => r.json()).then(res => {
-                if (res?.version) lastSyncedVersionRef.current = res.version;
-              }).catch(() => {});
-            }
-          });
+      let count = 0;
+      const tasksToSync = tasks.filter(t => t.status === 'SUBMITTED' && ![2,3].includes(t.moduleId) && !t.submittedBy);
+      for (const t of tasksToSync) {
+        const notif = {
+          id: `notif-sync-${t.id}-${Date.now()}`,
+          taskId: t.id,
+          taskTitle: t.title,
+          moduleName: t.id === 'mod-1-keyboard' ? 'Module 1' : t.id === 'mod-2-duolingo' ? 'Module 2' : t.id === 'mod-4-techhardware' ? 'Module 4' : 'Module 3',
+          type: t.type,
+          message: `Subject submitted ${t.title}. Artifact ready for audit.`,
+          timestamp: t.submittedAt || new Date().toISOString(),
+          read: false,
+          snippet: t.submissionText ? `Words: ${t.submissionText.trim().split(/\s+/).length}` : 'Task Submitted'
+        };
+        const res = await syncRequest('/api/sync/task-submit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            taskId: t.id,
+            taskData: t,
+            notification: notif
+          })
+        });
+        if (res.ok) {
+          const resJson = await res.json();
+          if (resJson?.version) lastSyncedVersionRef.current = resJson.version;
+          count++;
         }
       }
-    } catch (e) {}
+      await fetchServerSyncState(true);
+      return { success: true, count };
+    } catch (err) {
+      console.error('[syncAllTasksToServer] Error:', err);
+      return { success: false, error: err.message };
+    }
+  };
 
-    // 2. Fetch server state immediately
-    fetchServerSyncState();
+  useEffect(() => {
+    // A server reset must survive reloads. Explicit retries are available from the subject panel.
+    fetchServerSyncState(true);
 
-    // 3. Fast polling loop (every 1.5 seconds)
+    const socket=io({path:'/api/events',transports:['websocket'],auth:{candidateId,accountId:account.id}});
+    socket.on('connect',()=>fetchServerSyncState());
+    socket.on('changed',kind=>{
+      if(kind==='state')fetchServerSyncState();
+      else window.dispatchEvent(new CustomEvent('workspace-change',{detail:kind}));
+    });
+    // Keep a periodic consistency check, with faster polling when WebSocket is unavailable.
+    let ticks=0;
     const syncInterval = setInterval(async () => {
       try {
-        const vRes = await fetch('/api/sync/version');
+        if(socket.connected && ++ticks%20!==0)return;
+        const vRes = await syncRequest('/api/sync/version');
         if (vRes.ok) {
           const vData = await vRes.json();
           if (vData?.version > lastSyncedVersionRef.current) {
@@ -1070,24 +1079,10 @@ export const ForensicProvider = ({ children }) => {
       } catch (e) {}
     }, 1500);
 
-    return () => clearInterval(syncInterval);
+    return () => {socket.disconnect();clearInterval(syncInterval);};
   }, []);
 
-  const loginAdmin = (passcode) => {
-    if (passcode === 'admin123' || passcode === 'admin' || passcode === 'brother2026') {
-      setIsAdminAuthenticated(true);
-      localStorage.setItem('forensic_admin_authenticated', 'true');
-      setRole('admin');
-      return true;
-    }
-    return false;
-  };
-
-  const logoutAdmin = () => {
-    setIsAdminAuthenticated(false);
-    localStorage.removeItem('forensic_admin_authenticated');
-    setRole('subject');
-  };
+  const logoutAdmin = signOut;
 
   const switchRole = (newRole) => {
     if (newRole === 'admin' && !isAdminAuthenticated) {
@@ -1126,13 +1121,13 @@ export const ForensicProvider = ({ children }) => {
     setAlarmHistory(prev => {
       const updated = [breach, ...prev.filter(b => b.id !== breach.id)].slice(0, 50);
       try {
-        localStorage.setItem('forensic_alarm_history', JSON.stringify(updated));
+        candidateStorage.setItem('forensic_alarm_history', JSON.stringify(updated));
       } catch (e) {}
       return updated;
     });
 
-    localStorage.setItem('forensic_red_lockdown', 'true');
-    localStorage.setItem('forensic_active_breach', JSON.stringify(breach));
+    candidateStorage.setItem('forensic_red_lockdown', 'true');
+    candidateStorage.setItem('forensic_active_breach', JSON.stringify(breach));
 
     const notif = {
       id: `notif-${Date.now()}`,
@@ -1156,7 +1151,7 @@ export const ForensicProvider = ({ children }) => {
     }
 
     // MULTI-DEVICE NETWORK SYNC: Push breach & lockdown to backend
-    fetch('/api/sync/breach', {
+    syncRequest('/api/sync/breach', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1173,8 +1168,8 @@ export const ForensicProvider = ({ children }) => {
     setIsRedLockdownActive(false);
     setActiveBreach(null);
 
-    localStorage.removeItem('forensic_red_lockdown');
-    localStorage.removeItem('forensic_active_breach');
+    candidateStorage.removeItem('forensic_red_lockdown');
+    candidateStorage.removeItem('forensic_active_breach');
 
     const disarmedTime = new Date().toISOString();
 
@@ -1192,7 +1187,7 @@ export const ForensicProvider = ({ children }) => {
         return item;
       });
       try {
-        localStorage.setItem('forensic_alarm_history', JSON.stringify(updated));
+        candidateStorage.setItem('forensic_alarm_history', JSON.stringify(updated));
       } catch (e) {}
       return updated;
     });
@@ -1210,7 +1205,7 @@ export const ForensicProvider = ({ children }) => {
     }
 
     // MULTI-DEVICE NETWORK SYNC: Disarm alarm on backend
-    fetch('/api/sync/disarm', {
+    syncRequest('/api/sync/disarm', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' }
     }).then(r => r.json()).then(res => {
@@ -1219,9 +1214,10 @@ export const ForensicProvider = ({ children }) => {
   };
 
   const clearAlarmHistory = () => {
+    if(isAdminAuthenticated)sendUpdate('review',{action:'clearAlarms'});
     setAlarmHistory([]);
     try {
-      localStorage.removeItem('forensic_alarm_history');
+      candidateStorage.removeItem('forensic_alarm_history');
     } catch (e) {}
     if (broadcastChannelRef.current) {
       broadcastChannelRef.current.postMessage({
@@ -1235,422 +1231,46 @@ export const ForensicProvider = ({ children }) => {
   };
 
   // Internal helper to record notification and broadcast
-  const registerSubmission = (taskId, title, type, snippet, updatedTasks) => {
-    const newNotif = {
-      id: `notif-${Date.now()}`,
-      taskId,
-      taskTitle: title,
-      moduleName: taskId === 'mod-1-keyboard' ? 'Module 1' : taskId === 'mod-2-duolingo' ? 'Module 2' : 'Module 3',
-      type,
-      message: `Subject submitted ${title}. Artifact ready for audit.`,
-      timestamp: new Date().toISOString(),
-      read: false,
-      snippet
-    };
+  const submitKeyboardPractice = (submissionText,telemetry) =>
+    sendUpdate('task-submit',{taskId:'mod-1-keyboard',taskData:{submissionText,telemetry}});
 
-    setNotifications(prev => [newNotif, ...prev]);
-
-    if (broadcastChannelRef.current) {
-      broadcastChannelRef.current.postMessage({
-        type: 'TASK_SUBMITTED',
-        notification: newNotif,
-        updatedTasks
-      });
-    }
-
-    // MULTI-DEVICE NETWORK SYNC: Push to backend so Laptop 1 receives it instantly!
-    const targetTask = updatedTasks?.find(t => t.id === taskId);
-    fetch('/api/sync/task-submit', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        taskId,
-        taskData: targetTask,
-        notification: newNotif
-      })
-    })
-    .then(r => r.json())
-    .then(res => {
-      if (res?.version) lastSyncedVersionRef.current = res.version;
-    })
-    .catch(err => console.warn('[ForensicSync] Push failed:', err));
+  const submitWritingPractice = async (files,topic) => {
+    const data = new FormData();
+    files.forEach(file=>data.append('photos',file));
+    data.append('topic',topic?.title || '');
+    data.append('category',topic?.category || '');
+    const response=await syncRequest('/api/sync/writing',{method:'POST',body:data});
+    const result=await response.json();
+    await fetchServerSyncState(true);
+    return result.task;
   };
 
-  // Subject Submissions
-  const submitKeyboardPractice = (text, telemetry) => {
-    const updated = tasks.map(t => {
-      if (t.id === 'mod-1-keyboard') {
-        return {
-          ...t,
-          status: 'SUBMITTED',
-          submissionText: text,
-          telemetry,
-          submittedAt: new Date().toISOString(),
-          auditorVerdict: null,
-          auditorNotes: ''
-        };
-      }
-      return t;
-    });
+  const submitTechHardwarePractice = () =>
+    sendUpdate('task-submit',{taskId:'mod-4-techhardware',taskData:{}});
 
-    setTasks(updated);
-    registerSubmission(
-      'mod-1-keyboard', 
-      'Module 1: Keyboard Practice', 
-      'keyboard', 
-      `Words: ${text.trim().split(/\s+/).length} | WPM: ${telemetry.wpm} | Active Writing Time: ${Math.floor(telemetry.durationSec / 60)}m ${telemetry.durationSec % 60}s`,
-      updated
-    );
+  const clearTask = taskId => {
+    if(!isAdminAuthenticated)return false;
+    return sendUpdate('reset-task',{taskId});
   };
-
-  const submitDuolingoPractice = (fileData) => {
-    const isQuiz = fileData.type === 'english_quiz' || fileData.quizScore !== undefined;
-
-    const updated = tasks.map(t => {
-      if (t.id === 'mod-2-duolingo') {
-        return {
-          ...t,
-          status: 'SUBMITTED',
-          type: isQuiz ? 'english_quiz' : t.type,
-          ...fileData,
-          submittedAt: new Date().toISOString(),
-          auditorVerdict: null,
-          auditorNotes: ''
-        };
-      }
-      return t;
-    });
-
-    setTasks(updated);
-
-    const snippet = isQuiz
-      ? `Score: ${fileData.quizScore}/${fileData.totalQuestions || 10} (${fileData.percentage || 100}%) | ${fileData.xpEarned || '+30 XP'} | Certified via Windows 11 Engine`
-      : `Streak: ${fileData.ocrData?.streakDetected || '42 Days'} | File: ${fileData.fileName || 'Screenshot.png'}`;
-
-    registerSubmission(
-      'mod-2-duolingo',
-      'Module 2: English Assessment (Windows 11 Engine)',
-      isQuiz ? 'english_quiz' : 'image_ocr',
-      snippet,
-      updated
-    );
-  };
-
-  const submitWritingPractice = (fileData) => {
-    const updated = tasks.map(t => {
-      if (t.id === 'mod-3-writing') {
-        return {
-          ...t,
-          status: 'SUBMITTED',
-          ...fileData,
-          submittedAt: new Date().toISOString(),
-          auditorVerdict: null,
-          auditorNotes: ''
-        };
-      }
-      return t;
-    });
-
-    setTasks(updated);
-    registerSubmission(
-      'mod-3-writing',
-      'Module 3: Writing Practice',
-      'image_exif',
-      `Device: ${fileData.exifData?.deviceModel || 'Camera'} | Sensor: ${fileData.exifData?.lens || 'Original'}`,
-      updated
-    );
-  };
-
-  const submitTechHardwarePractice = (drillData) => {
-    const updated = tasks.map(t => {
-      if (t.id === 'mod-4-techhardware') {
-        return {
-          ...t,
-          status: 'SUBMITTED',
-          type: 'tech_hardware',
-          ...drillData,
-          submittedAt: new Date().toISOString(),
-          auditorVerdict: null,
-          auditorNotes: ''
-        };
-      }
-      return t;
-    });
-
-    setTasks(updated);
-    registerSubmission(
-      'mod-4-techhardware',
-      'Module 4: Tech & Hardware Mastery',
-      'tech_hardware',
-      `Drill Score: ${drillData.score}/${drillData.totalQuestions} (${drillData.percentage}%) | Terms Mastered: ${drillData.masteredCount || 0}`,
-      updated
-    );
-  };
-
-  const clearTask = (taskId) => {
-    const updated = tasks.map(t => {
-      if (t.id === taskId) {
-        if (taskId === 'mod-1-keyboard') {
-          return {
-            ...t,
-            status: 'PENDING',
-            submissionText: '',
-            telemetry: null,
-            submittedAt: null,
-            auditorVerdict: null,
-            auditorNotes: ''
-          };
-        } else if (taskId === 'mod-2-duolingo') {
-          return {
-            ...t,
-            status: 'PENDING',
-            image: null,
-            fileName: null,
-            fileSize: null,
-            hash: null,
-            ocrData: null,
-            submittedAt: null,
-            auditorVerdict: null,
-            auditorNotes: ''
-          };
-        } else if (taskId === 'mod-3-writing') {
-          return {
-            ...t,
-            status: 'PENDING',
-            image: null,
-            images: null,
-            fileName: null,
-            fileSize: null,
-            fileCount: null,
-            hash: null,
-            exifData: null,
-            submittedAt: null,
-            auditorVerdict: null,
-            auditorNotes: ''
-          };
-        } else if (taskId === 'mod-4-techhardware') {
-          return {
-            ...t,
-            status: 'PENDING',
-            score: null,
-            totalQuestions: null,
-            percentage: null,
-            results: [],
-            rigAudit: null,
-            summaryText: null,
-            masteredCount: null,
-            casesSolved: null,
-            submittedAt: null,
-            auditorVerdict: null,
-            auditorNotes: ''
-          };
-        }
-      }
-      return t;
-    });
-
-    setTasks(updated);
-    if (broadcastChannelRef.current) {
-      broadcastChannelRef.current.postMessage({
-        type: 'TASK_CLEARED',
-        taskId,
-        updatedTasks: updated
-      });
-    }
-
-    // MULTI-DEVICE NETWORK SYNC: Reset task on server
-    fetch('/api/sync/reset-task', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ taskId })
-    }).then(r => r.json()).then(res => {
-      if (res?.version) lastSyncedVersionRef.current = res.version;
-    }).catch(() => {});
-  };
-
-  // ARCHIVE HANDLERS
-  const archiveTaskSubmission = (taskToArchive, notes = '') => {
-    const now = new Date();
-    const newEntry = {
-      id: `arch-${now.getTime()}-${taskToArchive.id}`,
-      taskId: taskToArchive.id,
-      taskTitle: taskToArchive.title,
-      moduleName: taskToArchive.id === 'mod-1-keyboard' ? 'Module 1: Keyboard Practice' : taskToArchive.id === 'mod-2-duolingo' ? 'Module 2: Duolingo English' : 'Module 3: Writing Practice',
-      type: taskToArchive.type,
-      submissionText: taskToArchive.submissionText || '',
-      telemetry: taskToArchive.telemetry ? { ...taskToArchive.telemetry } : null,
-      image: taskToArchive.image || null,
-      fileName: taskToArchive.fileName || null,
-      fileSize: taskToArchive.fileSize || null,
-      hash: taskToArchive.hash ? { ...taskToArchive.hash } : null,
-      ocrData: taskToArchive.ocrData ? { ...taskToArchive.ocrData } : null,
-      exifData: taskToArchive.exifData ? { ...taskToArchive.exifData } : null,
-      quizScore: taskToArchive.quizScore !== undefined ? taskToArchive.quizScore : null,
-      totalQuestions: taskToArchive.totalQuestions || null,
-      percentage: taskToArchive.percentage !== undefined ? taskToArchive.percentage : null,
-      xpEarned: taskToArchive.xpEarned || null,
-      avgTimePerQuestionSec: taskToArchive.avgTimePerQuestionSec || null,
-      totalDurationSec: taskToArchive.totalDurationSec || null,
-      integrityScore: taskToArchive.integrityScore !== undefined ? taskToArchive.integrityScore : null,
-      violations: taskToArchive.violations || [],
-      results: taskToArchive.results || [],
-      proctorSnapshots: taskToArchive.proctorSnapshots || [],
-      cameraDevice: taskToArchive.cameraDevice || null,
-      submittedAt: taskToArchive.submittedAt || now.toISOString(),
-      approvedAt: now.toISOString(),
-      dateKey: now.toISOString().split('T')[0],
-      formattedDate: now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }),
-      formattedTime: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      auditorVerdict: 'APPROVED',
-      auditorNotes: notes || taskToArchive.auditorNotes || 'Artifact verified and approved by Auditor.'
-    };
-
-    setArchive(prev => {
-      const updated = [newEntry, ...prev];
-      localStorage.setItem('forensic_archive_state', JSON.stringify(updated));
-      if (broadcastChannelRef.current) {
-        broadcastChannelRef.current.postMessage({
-          type: 'ARCHIVE_UPDATED',
-          archive: updated
-        });
-      }
-      return updated;
-    });
-
-    return newEntry;
-  };
-
-  const deleteArchivedItem = (archiveId) => {
-    setArchive(prev => {
-      const updated = prev.filter(a => a.id !== archiveId);
-      localStorage.setItem('forensic_archive_state', JSON.stringify(updated));
-      if (broadcastChannelRef.current) {
-        broadcastChannelRef.current.postMessage({
-          type: 'ARCHIVE_UPDATED',
-          archive: updated
-        });
-      }
-      return updated;
-    });
-  };
-
-  const clearArchive = () => {
-    setArchive([]);
-    localStorage.removeItem('forensic_archive_state');
-    if (broadcastChannelRef.current) {
-      broadcastChannelRef.current.postMessage({
-        type: 'ARCHIVE_UPDATED',
-        archive: []
-      });
-    }
-  };
-
-  const resetActiveTaskForTomorrow = (taskId) => {
-    clearTask(taskId);
-  };
-
-  // Admin Actions
-  const approveTask = (taskId, notes = '') => {
-    let targetTask = null;
-    const updated = tasks.map(t => {
-      if (t.id === taskId) {
-        targetTask = {
-          ...t,
-          status: 'VERIFIED',
-          auditorVerdict: 'APPROVED',
-          auditorNotes: notes || 'Artifact verified and approved by Auditor.',
-          approvedAt: new Date().toISOString()
-        };
-        return targetTask;
-      }
-      return t;
-    });
-
-    setTasks(updated);
-
-    // Save into Daily Submission Archive
-    if (targetTask) {
-      archiveTaskSubmission(targetTask, notes);
-    }
-
-    if (broadcastChannelRef.current) {
-      broadcastChannelRef.current.postMessage({
-        type: 'TASK_VERDICT_UPDATED',
-        updatedTasks: updated
-      });
-    }
-
-    // MULTI-DEVICE NETWORK SYNC: Push approval verdict to backend
-    fetch('/api/sync/task-verdict', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        taskId,
-        verdict: 'APPROVED',
-        auditorNotes: notes || 'Artifact verified and approved by Auditor.'
-      })
-    }).then(r => r.json()).then(res => {
-      if (res?.version) lastSyncedVersionRef.current = res.version;
-      if (typeof res?.currentStreak === 'number') {
-        setCurrentStreak(res.currentStreak);
-        try { localStorage.setItem('forensic_current_streak', res.currentStreak.toString()); } catch (e) {}
-      }
-      if (typeof res?.trustScore === 'number') {
-        setTrustScore(res.trustScore);
-        try { localStorage.setItem('forensic_trust_score', res.trustScore.toString()); } catch (e) {}
-      }
-    }).catch(() => {});
-  };
-
-  const rejectTask = (taskId, reason = '') => {
-    setStrikes(s => s + 1);
-    const updated = tasks.map(t => {
-      if (t.id === taskId) {
-        return {
-          ...t,
-          status: 'FLAGGED',
-          auditorVerdict: 'REJECTED',
-          strikesCount: (t.strikesCount || 0) + 1,
-          auditorNotes: reason || 'NON-COMPLIANCE DETECTED: Artifact failed forensic validation standards. Redo required.'
-        };
-      }
-      return t;
-    });
-
-    setTasks(updated);
-
-    if (broadcastChannelRef.current) {
-      broadcastChannelRef.current.postMessage({
-        type: 'TASK_VERDICT_UPDATED',
-        updatedTasks: updated
-      });
-    }
-
-    // MULTI-DEVICE NETWORK SYNC: Push rejection verdict to backend
-    fetch('/api/sync/task-verdict', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        taskId,
-        verdict: 'REJECTED',
-        auditorNotes: reason || 'NON-COMPLIANCE DETECTED: Artifact failed forensic validation standards. Redo required.'
-      })
-    }).then(r => r.json()).then(res => {
-      if (res?.version) lastSyncedVersionRef.current = res.version;
-    }).catch(() => {});
-  };
-
+  const resetActiveTaskForTomorrow = clearTask;
+  const deleteArchivedItem = id=>sendUpdate('archive/'+id,{},'DELETE');
+  const clearArchive = ()=>sendUpdate('archive',{},'DELETE');
+  const approveTask = (taskId,auditorNotes='')=>sendUpdate('task-verdict',{taskId,verdict:'APPROVED',auditorNotes});
+  const rejectTask = (taskId,auditorNotes='')=>sendUpdate('task-verdict',{taskId,verdict:'REJECTED',auditorNotes});
   const markNotificationAsRead = (id) => {
+    if(isAdminAuthenticated)sendUpdate('review',{action:'read',id});
     setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
   };
 
   const markAllNotificationsAsRead = () => {
+    if(isAdminAuthenticated)sendUpdate('review',{action:'read'});
     setNotifications(prev => prev.map(n => ({ ...n, read: true })));
   };
 
   const clearNotifications = () => {
+    if(isAdminAuthenticated)sendUpdate('review',{action:'clear'});
     setNotifications([]);
-    localStorage.removeItem('forensic_notifications_state');
+    candidateStorage.removeItem('forensic_notifications_state');
   };
 
   const dismissPopupNotification = () => {
@@ -1665,18 +1285,15 @@ export const ForensicProvider = ({ children }) => {
   };
 
   const resetStrikes = () => {
+    if(isAdminAuthenticated)sendUpdate('review',{action:'resetStrikes'});
     setStrikes(0);
-    localStorage.setItem('forensic_strikes_count', '0');
+    candidateStorage.setItem('forensic_strikes_count', '0');
     setTasks(prev => prev.map(t => ({ ...t, strikesCount: 0 })));
     if (broadcastChannelRef.current) {
       broadcastChannelRef.current.postMessage({
         type: 'STRIKES_RESET'
       });
     }
-  };
-
-  const toggleTheme = () => {
-    // Theme is locked permanently to Cyber Dark
   };
 
   const resetAllData = () => {
@@ -1686,15 +1303,15 @@ export const ForensicProvider = ({ children }) => {
     setIsRedLockdownActive(false);
     setActiveBreach(null);
     setAlarmHistory([]);
-    localStorage.removeItem('forensic_tasks_state');
-    localStorage.removeItem('forensic_notifications_state');
-    localStorage.removeItem('forensic_red_lockdown');
-    localStorage.removeItem('forensic_active_breach');
-    localStorage.removeItem('forensic_strikes_count');
-    localStorage.removeItem('forensic_alarm_history');
+    candidateStorage.removeItem('forensic_tasks_state');
+    candidateStorage.removeItem('forensic_notifications_state');
+    candidateStorage.removeItem('forensic_red_lockdown');
+    candidateStorage.removeItem('forensic_active_breach');
+    candidateStorage.removeItem('forensic_strikes_count');
+    candidateStorage.removeItem('forensic_alarm_history');
 
     // MULTI-DEVICE NETWORK SYNC: Reset all state on server
-    fetch('/api/sync/reset-all', { method: 'POST' })
+    syncRequest('/api/sync/reset-all', { method: 'POST' })
       .then(r => r.json())
       .then(res => {
         if (res?.version) lastSyncedVersionRef.current = res.version;
@@ -1706,10 +1323,11 @@ export const ForensicProvider = ({ children }) => {
 
   return (
     <ForensicContext.Provider value={{
+      candidateStorage,
       role,
       switchRole,
       isAdminAuthenticated,
-      loginAdmin,
+      account,
       logoutAdmin,
       tasks,
       selectedTaskId,
@@ -1725,7 +1343,7 @@ export const ForensicProvider = ({ children }) => {
       markAllNotificationsAsRead,
       clearNotifications,
       submitKeyboardPractice,
-      submitDuolingoPractice,
+      flagTask:rejectTask,
       submitWritingPractice,
       submitTechHardwarePractice,
       clearTask,
@@ -1757,21 +1375,23 @@ export const ForensicProvider = ({ children }) => {
       updateModule2WindowHours,
       getModule2TimeStatus,
       archive,
-      archiveTaskSubmission,
+      candidateId, syncRequest, saveSettings, wordTarget, settingsReady, completedDays, zone, saveDrill, drillProgress, module4Override,
       deleteArchivedItem,
       clearArchive,
       resetActiveTaskForTomorrow,
       resetAllData,
-      theme,
-      setTheme,
-      toggleTheme,
       isAllTasksCompleted,
       lastCompletedDateKey,
       unlockNewDayTasks,
       getTodayDateKey,
       currentStreak,
-      trustScore
+      trustScore,
+      syncAllTasksToServer,
+      fetchServerSyncState
     }}>
+      {syncError&&<div role="alert" className="fixed z-[150] top-2 left-2 right-2 p-3 rounded bg-amber-100 text-amber-950">
+        {syncError} <button className="underline" onClick={()=>setSyncError('')}>Dismiss</button>
+      </div>}
       {children}
     </ForensicContext.Provider>
   );

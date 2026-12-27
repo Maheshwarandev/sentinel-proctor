@@ -16,14 +16,13 @@ export const Button = ({
   className = '',
   ...props
 }) => {
-  const base = 'inline-flex items-center justify-center gap-2 font-semibold rounded-xl transition-all duration-150 cursor-pointer select-none active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950';
-  
+  const base = 'crm-control inline-flex items-center justify-center gap-2 font-semibold select-none';
   const variants = {
-    primary:   'bg-cyan-500 hover:bg-cyan-400 text-slate-950 focus-visible:ring-cyan-500 shadow-sm',
-    secondary: 'bg-white/[0.06] hover:bg-white/[0.1] text-slate-200 border border-white/[0.1] hover:border-white/[0.18] focus-visible:ring-slate-400',
-    danger:    'bg-rose-600 hover:bg-rose-500 text-white focus-visible:ring-rose-500 shadow-sm',
-    ghost:     'hover:bg-white/[0.06] text-slate-400 hover:text-slate-200 focus-visible:ring-slate-400',
-    success:   'bg-emerald-600 hover:bg-emerald-500 text-white focus-visible:ring-emerald-500 shadow-sm',
+    primary:   'crm-primary shadow-sm',
+    secondary: 'crm-secondary bg-surface-card text-content-primary border border-surface-strong shadow-sm',
+    danger:    'crm-destructive shadow-sm',
+    ghost:     'crm-secondary text-content-secondary',
+    success:   'crm-approve shadow-sm',
   };
 
   const sizes = {

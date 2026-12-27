@@ -7,15 +7,20 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 5173,
-    allowedHosts: true,
+    allowedHosts: [],
     proxy: {
+      '/api/events': {
+        target: process.env.PROCTOR_API_ORIGIN || 'http://127.0.0.1:5001',
+        ws: true,
+        changeOrigin: true,
+      },
       '/api': {
-        target: 'http://localhost:5001',
+        target: process.env.PROCTOR_API_ORIGIN || 'http://127.0.0.1:5001',
         changeOrigin: true,
         configure: (proxy) => {
           proxy.on('error', (_err, _req, res) => {
             if (res && !res.headersSent) {
-              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.writeHead(503, { 'Content-Type': 'application/json' });
               res.end(JSON.stringify({ success: false, restarting: true }));
             }
           });

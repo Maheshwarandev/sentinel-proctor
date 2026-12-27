@@ -21,7 +21,7 @@ export const connectDB = async () => {
     isConnected = true;
     console.log(`[Brother DB] Connected to MongoDB: ${conn.connection.host}`);
   } catch (error) {
-    console.warn(`[Brother DB] MongoDB connection failed (${error.message}). Running in mock in-memory database mode.`);
+    console.warn('[Brother DB] MongoDB unavailable. Sign-in requires an active database.',error.name);
     isConnected = false;
   }
 };

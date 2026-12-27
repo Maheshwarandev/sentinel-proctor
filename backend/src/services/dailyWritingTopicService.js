@@ -12,21 +12,8 @@
  */
 
 import { getIsConnected } from '../config/db.js';
-import { ENV } from '../config/env.js';
+import {geminiJSON,geminiStatus} from './geminiClient.js';
 import mongoose from 'mongoose';
-
-// Runtime API key override if admin sets it via dashboard
-let runtimeGeminiApiKey = '';
-
-export function setRuntimeGeminiKey(key) {
-  if (typeof key === 'string') {
-    runtimeGeminiApiKey = key.trim();
-  }
-}
-
-export function getEffectiveGeminiKey() {
-  return runtimeGeminiApiKey || ENV.GEMINI_API_KEY || process.env.GEMINI_API_KEY || '';
-}
 
 // Mongoose Schema for Daily Topics with History
 const dailyTopicSchema = new mongoose.Schema({
@@ -36,7 +23,7 @@ const dailyTopicSchema = new mongoose.Schema({
   description: { type: String, required: true },
   points: [{ type: String, required: true }],
   source: { type: String, default: 'gemini-ai' },
-  modelUsed: { type: String, default: 'gemini-flash' },
+  modelUsed: { type: String, default: '' },
   createdAt: { type: Date, default: Date.now },
   isActive: { type: Boolean, default: true }
 });
@@ -258,66 +245,8 @@ export const RICH_TOPIC_BANK = [
   }
 ];
 
-/**
- * Call Google Gemini API across prioritized models with high temperature
- */
-async function callGeminiForTopic(prompt, timeoutMs = 25000) {
-  const apiKey = getEffectiveGeminiKey();
-  if (!apiKey || apiKey.trim() === '' || apiKey.includes('YOUR_GEMINI_API_KEY')) {
-    return null;
-  }
-
-  const models = [
-    'gemini-flash-lite-latest',
-    'gemini-3.5-flash-lite',
-    'gemini-3.1-flash-lite',
-    'gemini-3.5-flash',
-    'gemini-3.6-flash',
-    'gemini-2.5-flash',
-    'gemini-2.0-flash',
-    'gemini-1.5-flash'
-  ];
-
-  for (const model of models) {
-    try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(timeoutMs),
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.95,
-            responseMimeType: 'application/json',
-            maxOutputTokens: 2048
-          }
-        })
-      });
-
-      if (!response.ok) {
-        continue;
-      }
-
-      const data = await response.json();
-      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!rawText) continue;
-
-      const cleanJson = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
-      const parsed = JSON.parse(cleanJson);
-
-      if (parsed && parsed.title && Array.isArray(parsed.points) && parsed.points.length >= 10) {
-        return {
-          parsed,
-          modelUsed: model
-        };
-      }
-    } catch (err) {
-      // try next model
-    }
-  }
-
-  return null;
+async function callGeminiForTopic(prompt) {
+  return geminiJSON('topic',prompt);
 }
 
 /**
@@ -374,7 +303,7 @@ Return ONLY valid JSON matching this schema:
       .filter(p => p.length > 5)
       .slice(0, 10);
 
-    if (cleanPoints.length >= 10) {
+    if (cleanPoints.length === 10 && !recentTopicTitles.has(parsed.title)) {
       const uniqueId = `ai-gemini-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
       const topicObj = {
         id: uniqueId,
@@ -426,6 +355,17 @@ function getNextFallbackTopic(targetDateKey = null) {
  * Generate a brand-new, guaranteed unique topic for Module 3
  * @param {Object} options - { category, dateKey }
  */
+export async function assignWritingTopic(input) {
+  const {title,category,description,points}=input||{};
+  if(!Array.isArray(points)||points.length!==10||![title,category,description,...points].every(v=>
+    typeof v==='string' && v.trim() && v.length<=1500))return null;
+  const topic={id:'assigned-'+Date.now(),title,category,description,points,source:'supervisor',
+    dateKey:new Date().toISOString().slice(0,10),createdAt:new Date()};
+  if(getIsConnected())await DailyTopicModel.create(topic);
+  currentActiveTopic=topic;
+  return topic;
+}
+
 export async function generateFreshTopic(options = {}) {
   const { category = null, dateKey = null } = options;
   const targetDateKey = dateKey || new Date().toISOString().split('T')[0];
@@ -461,6 +401,7 @@ export async function generateFreshTopic(options = {}) {
  * @param {string} dateKey - 'YYYY-MM-DD'
  * @param {Object} options - { forceRefresh: boolean }
  */
+const pendingTopics=new Map();
 export async function getDailyTopicForDate(dateKey, options = {}) {
   const { forceRefresh = false } = options;
   const normalizedDateKey = dateKey || new Date().toISOString().split('T')[0];
@@ -482,7 +423,8 @@ export async function getDailyTopicForDate(dateKey, options = {}) {
           category: existingDoc.category,
           description: existingDoc.description,
           points: existingDoc.points,
-          source: existingDoc.source || 'gemini-ai',
+          source: existingDoc.source || 'saved-topic',
+          modelUsed: existingDoc.modelUsed || '',
           createdAt: existingDoc.createdAt
         };
         recentTopicTitles.add(existingDoc.title);
@@ -494,19 +436,19 @@ export async function getDailyTopicForDate(dateKey, options = {}) {
   }
 
   // 3. Automatically synthesize today's brand-new unique topic (no click required)
-  return await generateFreshTopic({ dateKey: normalizedDateKey });
+  if(!pendingTopics.has(normalizedDateKey)){
+    pendingTopics.set(normalizedDateKey,generateFreshTopic({dateKey:normalizedDateKey})
+      .finally(()=>pendingTopics.delete(normalizedDateKey)));
+  }
+  return pendingTopics.get(normalizedDateKey);
 }
 
 /**
  * Get AI configuration status
  */
 export function getGeminiTopicStatus() {
-  const key = getEffectiveGeminiKey();
-  const hasKey = !!key && !key.includes('YOUR_GEMINI_API_KEY') && key.trim().length > 10;
   return {
-    aiEngineAvailable: hasKey,
-    keyConfigured: hasKey,
-    keyPreview: hasKey ? `${key.substring(0, 6)}...${key.substring(key.length - 4)}` : 'None',
+    ...geminiStatus(),
     totalRecentGenerated: recentTopicTitles.size,
     recentTitles: Array.from(recentTopicTitles).slice(-5),
     currentActiveTopic: currentActiveTopic ? {

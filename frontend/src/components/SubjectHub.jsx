@@ -1,14 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Card } from './ui/Card';
-import { 
-  Terminal, 
-  CheckCircle2, 
-  AlertOctagon, 
-  Clock, 
-  Activity, 
-  Sparkles, 
-  Send, 
-  Camera, 
+import PracticeStudio from './PracticeStudio';
+import {
+  Terminal,
+  CheckCircle2,
+  AlertOctagon,
+  Clock,
+  Activity,
+  Sparkles,
+  Send,
+  Camera,
   RotateCcw,
   BookOpen,
   X,
@@ -19,7 +20,8 @@ import {
   Edit3,
   Zap,
   Plus,
-  Lock
+  Lock,
+  RefreshCw
 } from 'lucide-react';
 import { useForensics, INITIAL_TASKS } from '../context/ForensicContext';
 import { EnglishQuizModal } from './EnglishQuizModal';
@@ -27,12 +29,12 @@ import { Module2RoadmapLanding } from './Module2RoadmapLanding';
 import { Module4DeveloperSkills } from './Module4DeveloperSkills';
 import { WRITING_TOPICS } from '../data/writingTopics';
 
-export const SubjectHub = () => {
-  const { 
-    tasks, 
-    submitKeyboardPractice, 
-    submitDuolingoPractice, 
-    submitWritingPractice, 
+export const SubjectHub = ({startDrills=false}) => {
+  const {
+    tasks,
+    submitKeyboardPractice,
+    submitDuolingoPractice,
+    submitWritingPractice,
     submitTechHardwarePractice,
     clearTask,
     triggerRedLockdown,
@@ -41,8 +43,12 @@ export const SubjectHub = () => {
     module2QuestionLimit = 50,
     currentStreak = 0,
     trustScore = 100,
-    getModule2TimeStatus
+    getModule2TimeStatus,
+    syncAllTasksToServer
   } = useForensics();
+  const {candidateStorage,candidateId,wordTarget,zone,settingsReady}=useForensics();
+
+  const [isSyncingAll, setIsSyncingAll] = useState(false);
 
   const module2TimeStatus = typeof getModule2TimeStatus === 'function' ? getModule2TimeStatus() : null;
   const isModule3TimeUnlocked = module2TimeStatus ? module2TimeStatus.isActive : true;
@@ -98,7 +104,7 @@ export const SubjectHub = () => {
   const [activeSession, setActiveSession] = useState(null);
 
   // Module 4 Developer Skills Modal State
-  const [isDeveloperSkillsOpen, setIsDeveloperSkillsOpen] = useState(false);
+  const [isDeveloperSkillsOpen, setIsDeveloperSkillsOpen] = useState(startDrills);
 
   // -------------------------------------------------------------
   // MODULE 1: FULLSCREEN BLACK WRITING CANVAS STATE
@@ -134,7 +140,7 @@ export const SubjectHub = () => {
   // MODULE 1 DRAFT RESTORATION & CRITICAL SECURITY BYPASS (ON MOUNT)
   useEffect(() => {
     try {
-      const savedDraft = sessionStorage.getItem('mod1_draft');
+      const savedDraft = sessionStorage.getItem(`mod1_draft_${candidateId}`);
       if (savedDraft) {
         // CRITICAL SECURITY BYPASS: Temporarily disable onPaste interception flag
         // so state restoration does not trigger a false-positive security strike
@@ -164,7 +170,7 @@ export const SubjectHub = () => {
       const currentText = inputTextRef.current;
       if (currentText !== lastSavedTextRef.current) {
         try {
-          sessionStorage.setItem('mod1_draft', currentText);
+          sessionStorage.setItem(`mod1_draft_${candidateId}`, currentText);
           lastSavedTextRef.current = currentText;
         } catch (err) {
           console.warn('[SubjectHub] Auto-save to sessionStorage failed:', err);
@@ -178,6 +184,25 @@ export const SubjectHub = () => {
   const showHubToast = (msg, type = 'success') => {
     setHubNotification({ msg, type });
     setTimeout(() => setHubNotification(null), 3200);
+  };
+
+  const handleManualSync = async () => {
+    if (isSyncingAll) return;
+    setIsSyncingAll(true);
+    try {
+      if (typeof syncAllTasksToServer === 'function') {
+        const result = await syncAllTasksToServer();
+        if (result?.success) {
+          showHubToast(`Network Sync Complete: ${result.count} submission(s) active on Supervisor Dashboard!`);
+        } else {
+          showHubToast('Sync completed with server.');
+        }
+      }
+    } catch (e) {
+      showHubToast('Sync error: Please check your network connection.', 'error');
+    } finally {
+      setIsSyncingAll(false);
+    }
   };
 
   const typingTimerRef = useRef(null);
@@ -319,7 +344,9 @@ export const SubjectHub = () => {
     markTypingActive();
   };
 
-  const handleKeyDown = () => {
+  const backspaces = useRef(0);
+  const handleKeyDown = (e) => {
+    if(e.key==='Backspace') backspaces.current++;
     markTypingActive();
   };
 
@@ -329,7 +356,10 @@ export const SubjectHub = () => {
   const minutes = Math.max(0.1, typingSeconds / 60);
   const liveWpm = Math.round(words / minutes);
 
-  const handleFinishClick = () => {
+  const [savingPractice,setSavingPractice]=useState(false);
+  const handleFinishClick = async () => {
+    if (savingPractice || !settingsReady) return;
+    if (words < wordTarget) return showHubToast('Type at least '+wordTarget+' words before submitting.');
     if (!inputText.trim()) {
       flashPasteAlert('Cannot submit empty attestation. Please type manually before finishing.');
       return;
@@ -337,19 +367,24 @@ export const SubjectHub = () => {
 
     const humanScore = Math.max(60, 100 - (tabSwitchesCount * 15) - (pasteAttempts * 20));
 
-    submitKeyboardPractice(inputText, {
-      wpm: liveWpm || 65,
+    setSavingPractice(true);
+    const saved = await submitKeyboardPractice(inputText, {
+      wpm: liveWpm,
       tabSwitches: tabSwitchesCount,
       blurEvents: blurCount,
       pasteAttempts: pasteAttempts,
       humanCadenceScore: humanScore,
       durationSec: typingSeconds,
       totalKeystrokes: keystrokesCount,
-      backspaceCount: 5
+      backspaceCount: backspaces.current
     });
+    setSavingPractice(false);
+    if (!saved) return showHubToast('Submission failed. Your draft is still available.');
+    setInputText('');
+    inputTextRef.current='';
 
     try {
-      sessionStorage.removeItem('mod1_draft');
+      sessionStorage.removeItem(`mod1_draft_${candidateId}`);
     } catch (err) {
       console.warn('[SubjectHub] Failed to remove mod1_draft from sessionStorage:', err);
     }
@@ -360,80 +395,11 @@ export const SubjectHub = () => {
   };
 
   // -------------------------------------------------------------
-  // MODULE 2: ENGLISH PRACTICE (DUOLINGO) STATE
-  // -------------------------------------------------------------
-  const [duoImage, setDuoImage] = useState(duolingoTask?.image || null);
-  const [duoScanning, setDuoScanning] = useState(false);
-  const [duoFileMeta, setDuoFileMeta] = useState({
-    fileName: duolingoTask?.fileName || '',
-    fileSize: duolingoTask?.fileSize || '',
-    streak: duolingoTask?.ocrData?.streakDetected || '42 DAYS STREAK'
-  });
-
-  const handleDuolingoUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setDuoScanning(true);
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        setDuoImage(event.target.result);
-        setDuoFileMeta({
-          fileName: file.name,
-          fileSize: `${(file.size / (1024 * 1024)).toFixed(2)} MB`,
-          streak: '43 DAYS STREAK (OCR CONFIRMED)'
-        });
-        setTimeout(() => {
-          setDuoScanning(false);
-        }, 1500);
-      };
-      reader.readAsDataURL(file);
-    }
-  };
-
-  const handleUseSampleDuolingo = () => {
-    setDuoScanning(true);
-    setTimeout(() => {
-      setDuoImage('https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&auto=format&fit=crop&q=80');
-      setDuoFileMeta({
-        fileName: 'duolingo_live_streak_capture.png',
-        fileSize: '1.68 MB',
-        streak: '45 DAYS STREAK'
-      });
-      setDuoScanning(false);
-    }, 1200);
-  };
-
-  const handleSubmitDuolingo = () => {
-    if (!duoImage) {
-      showHubToast('Please upload a Duolingo screenshot before submitting.', 'error');
-      return;
-    }
-    submitDuolingoPractice({
-      image: duoImage,
-      fileName: duoFileMeta.fileName,
-      fileSize: duoFileMeta.fileSize,
-      hash: {
-        md5: '7d9b04859a4309c68a18357f89b9d31a',
-        sha256: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
-        matchStatus: 'CLEAR - No Duplicates Found'
-      },
-      ocrData: {
-        streakDetected: duoFileMeta.streak,
-        xpEarned: '+30 XP VERIFIED',
-        lessonTitle: 'B2 Corporate Compliance & English Telemetry',
-        confidencePct: 99.1,
-        timestampFound: 'Today, Just now'
-      }
-    });
-    showHubToast('Module 2: Duolingo artifact submitted successfully!');
-  };
-
-  // -------------------------------------------------------------
   // MODULE 3: WRITING PRACTICE (DYNAMIC GEMINI AI GENERATION)
   // -------------------------------------------------------------
   const [dailyWritingTopic, setDailyWritingTopic] = useState(() => WRITING_TOPICS[0]);
   const [isWritingTopicModalOpen, setIsWritingTopicModalOpen] = useState(false);
-  const [isGeneratingNewTopic, setIsGeneratingNewTopic] = useState(false);
+
 
   useEffect(() => {
     let isMounted = true;
@@ -450,167 +416,78 @@ export const SubjectHub = () => {
     };
 
     fetchDailyWritingTopic();
-    return () => { isMounted = false; };
-  }, [isAllTasksCompleted]);
-
-  const handleGenerateFreshWritingTopic = async () => {
-    setIsGeneratingNewTopic(true);
-    try {
-      const res = await fetch('/api/tasks/daily-writing-topic/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' }
-      });
-      const data = await res.json();
-      if (data.success && data.topic) {
-        setDailyWritingTopic(data.topic);
-        showHubToast(`✨ Fresh Gemini Topic Generated: "${data.topic.title}"`);
-      }
-    } catch (err) {
-      console.warn('[SubjectHub] Fresh topic generation failed:', err);
-      showHubToast('Failed to connect to AI generator. Please retry.');
-    } finally {
-      setIsGeneratingNewTopic(false);
-    }
-  };
+    const refresh=()=>{if(!document.hidden)fetchDailyWritingTopic();};
+    const timer=setInterval(refresh,30000);
+    window.addEventListener('focus',refresh);
+    return ()=>{isMounted=false;clearInterval(timer);window.removeEventListener('focus',refresh);};
+  },[isWritingTopicModalOpen]);
 
   const currentWritingTopic = dailyWritingTopic;
 
   // -------------------------------------------------------------
   // MODULE 3: WRITING PRACTICE (MULTIPLE PHOTO SLOTS - UP TO 5 PAGES)
   // -------------------------------------------------------------
-  const [writingSlots, setWritingSlots] = useState(() => {
-    if (writingTask?.images && Array.isArray(writingTask.images) && writingTask.images.length > 0) {
-      return writingTask.images;
-    }
-    if (writingTask?.image) {
-      return [{
-        id: 'slot-init-1',
-        pageNumber: 1,
-        dataUrl: writingTask.image,
-        fileName: writingTask.fileName || 'handwritten_page_1.jpg',
-        fileSize: writingTask.fileSize || '2.1 MB',
-        device: writingTask.exifData?.deviceModel || 'Samsung Galaxy S24 Ultra (Sensor Verified)'
-      }];
-    }
-    return [];
-  });
+  const [writingSlots, setWritingSlots] = useState([]);
   const [writingScanning, setWritingScanning] = useState(false);
   const [activeSlotZoom, setActiveSlotZoom] = useState(null);
+  const canWrite = !['VERIFIED','SUBMITTED'].includes(writingTask?.status);
+  const prevWritingStatusRef = useRef(writingTask?.status);
 
-  const handleWritingUpload = (e) => {
-    const fileList = Array.from(e.target.files || []);
-    if (fileList.length === 0) return;
-
-    setWritingScanning(true);
-    const readers = fileList.map((file, idx) => {
-      return new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onload = (event) => {
-          resolve({
-            id: `slot-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 7)}`,
-            dataUrl: event.target.result,
-            fileName: file.name,
-            fileSize: `${(file.size / (1024 * 1024)).toFixed(2)} MB`,
-            device: 'Samsung Galaxy S24 Ultra (Sensor Verified)',
-            timestamp: new Date().toISOString()
-          });
-        };
-        reader.readAsDataURL(file);
-      });
-    });
-
-    Promise.all(readers).then((newSlots) => {
-      setWritingSlots((prev) => {
-        const combined = [...prev, ...newSlots].slice(0, 5);
-        return combined.map((s, i) => ({ ...s, pageNumber: i + 1 }));
-      });
-      setTimeout(() => setWritingScanning(false), 900);
-    });
-
-    e.target.value = '';
-  };
-
-  const handleRemoveSlot = (slotId, e) => {
-    if (e) e.stopPropagation();
-    setWritingSlots((prev) => {
-      const filtered = prev.filter(s => s.id !== slotId);
-      return filtered.map((s, i) => ({ ...s, pageNumber: i + 1 }));
-    });
-  };
-
-  const handleUseSampleWriting = () => {
-    setWritingScanning(true);
-    setTimeout(() => {
-      const sampleSlots = [
-        {
-          id: 'sample-slot-1',
-          pageNumber: 1,
-          dataUrl: 'https://images.unsplash.com/photo-1517842645767-c639042777db?w=800&auto=format&fit=crop&q=80',
-          fileName: 'handwritten_page_1_points_1_to_5.jpg',
-          fileSize: '2.84 MB',
-          device: 'Apple iPhone 15 Pro Max (Hardware EXIF Validated)'
-        },
-        {
-          id: 'sample-slot-2',
-          pageNumber: 2,
-          dataUrl: 'https://images.unsplash.com/photo-1588345921523-c2dcdb7f1dcd?w=800&auto=format&fit=crop&q=80',
-          fileName: 'handwritten_page_2_points_6_to_10.jpg',
-          fileSize: '3.12 MB',
-          device: 'Apple iPhone 15 Pro Max (Hardware EXIF Validated)'
-        }
-      ];
-      setWritingSlots(sampleSlots);
-      setWritingScanning(false);
-      showHubToast('Loaded 2-page sample handwritten notes!');
-    }, 1000);
-  };
-
-  const handleSubmitWriting = () => {
-    if (!writingSlots || writingSlots.length === 0) {
-      showHubToast('Please upload at least 1 photo of your handwritten paper before submitting.', 'error');
-      return;
+  useEffect(() => {
+    const prev = prevWritingStatusRef.current;
+    const next = writingTask?.status;
+    prevWritingStatusRef.current = next;
+    if (!canWrite) {
+      setWritingSlots(writingTask?.images || []);
+      setActiveSlotZoom(null);
+    } else if (['VERIFIED','SUBMITTED'].includes(prev) && !['VERIFIED','SUBMITTED'].includes(next)) {
+      setWritingSlots([]);
+      setActiveSlotZoom(null);
     }
+  }, [writingTask?.status, writingTask?.submittedAt, canWrite]);
 
-    const primarySlot = writingSlots[0];
-    const totalMb = writingSlots.reduce((acc, s) => acc + (parseFloat(s.fileSize) || 2.0), 0).toFixed(2);
-
-    submitWritingPractice({
-      images: writingSlots,
-      image: primarySlot.dataUrl,
-      fileName: writingSlots.length === 1
-        ? primarySlot.fileName
-        : `${writingSlots.length} Note Pages (${writingSlots.map(s => `Page ${s.pageNumber}`).join(', ')})`,
-      fileSize: `${totalMb} MB (${writingSlots.length} photos)`,
-      fileCount: writingSlots.length,
-      writingTopic: currentWritingTopic.title,
-      writingCategory: currentWritingTopic.category,
-      writingPoints: currentWritingTopic.points,
-      hash: {
-        md5: '3c8f8b8d9e2a1b4c7d6e5f0a9b8c7d6e',
-        sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
-        matchStatus: `CLEAR - ${writingSlots.length} Original Sensor Artifacts Verified`
-      },
-      exifData: {
-        deviceMake: 'Apple',
-        deviceModel: primarySlot.device || 'Apple iPhone 15 Pro Max',
-        dateTimeOriginal: new Date().toISOString().replace('T', ' ').substring(0, 19),
-        lens: '24mm f/1.78 main sensor',
-        resolution: `${writingSlots.length} x 4032 x 3024 (RAW)`,
-        software: 'Camera Firmware RAW',
-        gpsStatus: 'Redacted for Privacy Protection',
-        tamperingDetected: false
-      }
-    });
-    showHubToast(`Module 3: ${writingSlots.length} handwritten photo pages submitted successfully!`);
+  const handleWritingUpload = async e => {
+    const files = Array.from(e.target.files);
+    e.target.value = '';
+    if (!files.length || !canWrite) return;
+    if (writingSlots.length + files.length > 5) return showHubToast('Upload up to five pages.');
+    if (files.some(file => !['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 5242880))
+      return showHubToast('Choose JPEG, PNG or WebP images up to 5 MB each.');
+    setWritingScanning(true);
+    try {
+      const pages = await Promise.all(files.map(file => new Promise((resolve,reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve({file, fileName:file.name, id:crypto.randomUUID(),
+          fileSize:(file.size / 1024).toFixed(1)+' KB', dataUrl:reader.result});
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      })));
+      setWritingSlots(previous => previous.concat(pages).map((p,i)=>({...p,pageNumber:i+1})));
+    } catch { showHubToast('Could not read the file. Please choose it again.'); }
+    finally { setWritingScanning(false); }
   };
 
-  // -------------------------------------------------------------
+  const handleRemoveSlot = (id,e) => {
+    e.stopPropagation();
+    setWritingSlots(prev=>prev.filter(p=>p.id!==id).map((p,i)=>({...p,pageNumber:i+1})));
+  };
+  const handleSubmitWriting = async () => {
+    if (!canWrite || !writingSlots.length || writingScanning) return;
+    setWritingScanning(true);
+    try {
+      const saved = await submitWritingPractice(writingSlots.map(p=>p.file),currentWritingTopic);
+      setWritingSlots(saved.images);
+      showHubToast(saved.images.length + ' page(s) saved for review.');
+    } catch (error) { showHubToast(error.message); }
+    finally { setWritingScanning(false); }
+  };
+
   // TASK RESET & CLEAR HANDLERS (MODULES 1, 2, 3)
   // -------------------------------------------------------------
   useEffect(() => {
     if (keyboardTask?.status === 'PENDING' && !keyboardTask?.submissionText) {
       try {
-        if (sessionStorage.getItem('mod1_draft')) {
+        if (sessionStorage.getItem(`mod1_draft_${candidateId}`)) {
           return;
         }
       } catch (e) {}
@@ -626,27 +503,12 @@ export const SubjectHub = () => {
     }
   }, [keyboardTask?.status, keyboardTask?.submissionText]);
 
-  useEffect(() => {
-    if (duolingoTask?.status === 'PENDING' && !duolingoTask?.image) {
-      setDuoImage(null);
-      setDuoFileMeta({
-        fileName: null,
-        fileSize: null,
-        streak: '42 DAYS STREAK'
-      });
-    }
-  }, [duolingoTask?.status, duolingoTask?.image]);
 
-  useEffect(() => {
-    if (writingTask?.status === 'PENDING' && !writingTask?.image && (!writingTask?.images || writingTask.images.length === 0)) {
-      setWritingSlots([]);
-    }
-  }, [writingTask?.status, writingTask?.image, writingTask?.images]);
 
   const handleClearKeyboard = (e) => {
     if (e) e.stopPropagation();
     try {
-      sessionStorage.removeItem('mod1_draft');
+      sessionStorage.removeItem(`mod1_draft_${candidateId}`);
     } catch (e) {}
     lastSavedTextRef.current = '';
     setInputText('');
@@ -658,36 +520,15 @@ export const SubjectHub = () => {
     setTabSwitchesCount(0);
     setBlurCount(0);
     setPasteAttempts(0);
-    clearTask('mod-1-keyboard');
+    backspaces.current=0;
     showHubToast('Module 1: Typing practice cleared.');
-  };
-
-  const handleClearDuolingo = (e) => {
-    if (e) e.stopPropagation();
-    setDuoImage(null);
-    setDuoFileMeta({
-      fileName: null,
-      fileSize: null,
-      streak: '42 DAYS STREAK'
-    });
-    clearTask('mod-2-duolingo');
-    showHubToast('Module 2: Duolingo screenshot cleared.');
   };
 
   const handleClearWriting = (e) => {
     if (e) e.stopPropagation();
     setWritingSlots([]);
-    clearTask('mod-3-writing');
-    showHubToast('Module 3: Handwritten notes cleared.');
-  };
 
-  const handleClearTechHardware = (e) => {
-    if (e) e.stopPropagation();
-    clearTask('mod-4-techhardware');
-    try {
-      localStorage.removeItem('module4_understood_items');
-    } catch (err) {}
-    showHubToast('Module 4: Hardware & rig audit cleared.');
+    showHubToast('Module 3: Handwritten notes cleared.');
   };
 
   // Helper for Status Badge - Modern Pill Design
@@ -695,29 +536,29 @@ export const SubjectHub = () => {
     switch (status) {
       case 'VERIFIED':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border bg-emerald-500/12 text-emerald-400 border-emerald-500/25">
+          <span className="crm-badge whitespace-nowrap crm-success">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
             Verified
           </span>
         );
-      case 'FLAGGED':
+      case 'REDO':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border bg-rose-500/12 text-rose-400 border-rose-500/25">
+          <span className="crm-badge whitespace-nowrap crm-danger">
             <AlertOctagon className="w-3 h-3 shrink-0" />
             Strike Issued
           </span>
         );
       case 'SUBMITTED':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border bg-cyan-500/12 text-cyan-400 border-cyan-500/25">
-            <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse shrink-0" />
+          <span className="crm-badge whitespace-nowrap crm-review">
+            <span className="w-1.5 h-1.5 rounded-full bg-accent-fill animate-pulse shrink-0" />
             Under Review
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border bg-slate-700/40 text-content-secondary border-slate-600/30">
-            <span className="w-1.5 h-1.5 rounded-full bg-surface-base0 shrink-0" />
+          <span className="crm-badge whitespace-nowrap">
+            <span className="w-1.5 h-1.5 rounded-full bg-content-subtle shrink-0" />
             Not Started
           </span>
         );
@@ -726,10 +567,10 @@ export const SubjectHub = () => {
 
   if (isPageClosed) {
     return (
-      <div className="min-h-screen bg-[#06080d] flex items-center justify-center p-6 text-center select-none font-sans">
-        <div className="max-w-md w-full bg-surface-raised border border-rose-500/30 rounded-2xl p-8 shadow-[0_0_60px_rgba(244,63,94,0.15)] space-y-5">
-          <div className="w-16 h-16 mx-auto rounded-full bg-rose-500/10 border border-rose-500/30 flex items-center justify-center">
-            <X className="w-8 h-8 text-rose-400 stroke-[2.5]" />
+      <div className="min-h-screen bg-surface-base flex items-center justify-center p-6 text-center select-none font-sans">
+        <div className="max-w-md w-full bg-surface-card border border-status-danger/25 rounded-2xl p-8 shadow-card space-y-5">
+          <div className="w-16 h-16 mx-auto rounded-full bg-status-danger/10 border border-status-danger/25 flex items-center justify-center">
+            <X className="w-8 h-8 text-status-danger stroke-[2.5]" />
           </div>
           <div>
             <h2 className="text-xl font-bold text-content-primary tracking-wide">Workstation Session Closed</h2>
@@ -746,7 +587,7 @@ export const SubjectHub = () => {
                   window.close();
                 } catch (e) {}
               }}
-              className="px-4 py-2.5 bg-rose-600 hover:bg-rose-500 text-content-primary rounded-xl text-xs font-bold transition-all shadow cursor-pointer active:scale-95"
+              className="crm-control px-4 py-2.5 crm-destructive text-xs font-bold transition-all shadow cursor-pointer active:scale-[0.98]"
             >
               Close Tab Now
             </button>
@@ -755,7 +596,7 @@ export const SubjectHub = () => {
               onClick={() => {
                 window.location.href = 'about:blank';
               }}
-              className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-xl text-xs font-bold transition-all cursor-pointer active:scale-95"
+              className="crm-control px-4 py-2.5 bg-surface-inset hover:bg-accent-muted text-content-secondary border border-surface-border text-xs font-bold transition-all cursor-pointer active:scale-[0.98]"
             >
               Leave Page
             </button>
@@ -766,70 +607,80 @@ export const SubjectHub = () => {
   }
 
   return (
-    <div className="w-full h-full min-h-screen lg:min-h-0 lg:h-screen lg:max-h-screen flex flex-col justify-between px-3 py-2 sm:px-5 sm:py-2.5 lg:px-6 lg:py-3 bg-surface-base relative lg:overflow-hidden select-none">
-      
-      {/* Ambient Atmospheric Backdrop Glows */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute -top-32 -left-32 w-96 h-96 bg-indigo-600/15 rounded-full blur-[120px]" />
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[550px] h-[550px] bg-sky-500/10 rounded-full blur-[140px]" />
-        <div className="absolute -bottom-32 -right-32 w-96 h-96 bg-emerald-500/12 rounded-full blur-[120px]" />
-      </div>
+    <div className="w-full min-h-screen flex flex-col justify-start px-2.5 py-2 sm:px-4 sm:py-3 lg:px-6 lg:py-3.5 bg-surface-base relative select-none overflow-x-hidden overflow-y-auto">
 
       {/* Subject Welcome Dossier Command Bar */}
-      <div className="rounded-2xl border border-white/[0.08] bg-surface-raised shadow-xl px-4 py-2.5 sm:px-5 sm:py-3 relative overflow-hidden backdrop-blur-2xl shrink-0 z-10">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 relative z-10">
+      <div className="rounded-xl sm:rounded-2xl border border-surface-border bg-surface-card shadow-card px-3.5 py-2 sm:px-4 sm:py-2.5 relative overflow-hidden backdrop-blur-2xl shrink-0 z-10 mb-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 relative z-10">
           <div className="space-y-0.5">
             <div className="flex items-center space-x-2 flex-wrap gap-y-1">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 text-[10px] font-semibold tracking-wide">
-                <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-accent/10 text-accent border border-accent-border text-[11px] font-semibold tracking-wide">
+                <span className="w-1.5 h-1.5 rounded-full bg-accent-fill animate-pulse" />
                 CANDIDATE WORKSTATION
               </span>
               <span className="text-[11px] text-content-secondary font-mono">ID: CANDIDATE-01</span>
 
               {currentStreak > 0 && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500/20 via-orange-500/20 to-red-500/25 border border-amber-500/40 text-amber-300 text-[11px] font-black tracking-wide shadow-[0_0_15px_rgba(245,158,11,0.35)] animate-pulse">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gradient-to-r from-status-warning/10 via-status-warning/10 to-status-danger/10 border border-status-warning/25 text-status-warning text-[11px] font-bold tracking-wide shadow-card animate-pulse">
                   <span className="text-xs">🔥</span>
                   <span>{currentStreak} Day Streak</span>
                 </span>
               )}
             </div>
-            <h1 className="text-base sm:text-lg font-bold text-content-primary tracking-tight">
-              Daily Practice Disciplines
-            </h1>
-            <div className="mt-2 font-medium text-content-secondary">Today's Progress: {tasks.filter(t => t.status === 'VERIFIED').length}/{tasks.length}</div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pt-0.5">
+              <h1 className="text-page text-content-primary tracking-tight">
+                Daily Practice Disciplines
+              </h1>
+              <div className="text-[11px] sm:text-xs font-semibold text-content-secondary flex items-center gap-1">
+                <span>Today's Progress:</span>
+                <span className="text-accent font-mono font-bold">{tasks.filter(t => t.status === 'VERIFIED').length}/{tasks.length}</span>
+              </div>
+            </div>
           </div>
 
-          <div className="flex items-center space-x-2 text-xs shrink-0">
+          <div className="flex items-center space-x-1.5 sm:space-x-2 text-xs shrink-0">
             {currentStreak > 0 && (
-              <div className="px-3 py-1.5 rounded-xl bg-gradient-to-br from-amber-950/60 to-orange-950/40 border border-amber-500/40 text-center min-w-[78px] shadow-[0_0_12px_rgba(245,158,11,0.2)]">
-                <div className="text-[9px] uppercase tracking-wider text-amber-400 font-semibold flex items-center justify-center gap-1">
+              <div className="px-2.5 py-1 rounded-lg sm:rounded-xl bg-gradient-to-br from-status-warning/10 to-status-warning/10 border border-status-warning/25 text-center min-w-[65px] sm:min-w-[75px] shadow-card">
+                <div className="text-[11px] uppercase tracking-wider text-status-warning font-semibold flex items-center justify-center gap-1">
                   <span>🔥</span> Streak
                 </div>
-                <div className="text-xs sm:text-sm font-black text-amber-300 font-mono">
+                <div className="text-xs sm:text-sm font-bold text-status-warning font-mono">
                   {currentStreak} {currentStreak === 1 ? 'Day' : 'Days'}
                 </div>
               </div>
             )}
-            <div className="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-white/[0.08] text-center min-w-[70px]">
-              <div className="text-[9px] uppercase tracking-wider text-content-secondary font-medium">Quota</div>
-              <div className={`text-xs sm:text-sm font-bold font-mono ${isAllTasksCompleted ? 'text-emerald-400' : 'text-cyan-400'}`}>
+            <div className="px-2.5 py-1 rounded-lg sm:rounded-xl bg-surface-elevated border border-surface-border text-center min-w-[60px] sm:min-w-[70px]">
+              <div className="text-[11px] uppercase tracking-wider text-content-secondary font-medium">Quota</div>
+              <div className={`text-xs sm:text-sm font-bold font-mono ${isAllTasksCompleted ? 'text-status-success' : 'text-accent'}`}>
                 {isAllTasksCompleted ? `${tasks.length} / ${tasks.length} ✓` : `${tasks.filter(t => t.status !== 'PENDING').length} / ${tasks.length}`}
               </div>
             </div>
-            <div className="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-white/[0.08] text-center min-w-[75px]">
-              <div className="text-[9px] uppercase tracking-wider text-content-secondary font-medium">State</div>
-              <div className={`text-xs sm:text-sm font-bold flex items-center justify-center space-x-1 ${isAllTasksCompleted ? 'text-emerald-400' : 'text-amber-400'}`}>
+            <div className="px-2.5 py-1 rounded-lg sm:rounded-xl bg-surface-elevated border border-surface-border text-center min-w-[65px] sm:min-w-[75px]">
+              <div className="text-[11px] uppercase tracking-wider text-content-secondary font-medium">State</div>
+              <div className={`text-xs sm:text-sm font-bold flex items-center justify-center space-x-1 ${isAllTasksCompleted ? 'text-status-success' : 'text-status-warning'}`}>
                 <span className={`w-1.5 h-1.5 rounded-full ${isAllTasksCompleted ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'}`} />
                 <span>{isAllTasksCompleted ? 'DONE' : 'ACTIVE'}</span>
               </div>
             </div>
+
+            {/* Direct Sync Submissions Button */}
+            <button
+              type="button"
+              onClick={handleManualSync}
+              disabled={isSyncingAll}
+              title="Ensure all completed tasks are transmitted to the Supervisor Dashboard"
+              className="crm-control px-2.5 sm:px-3 py-1 sm:rounded-xl bg-accent/10 hover:bg-accent-fill active:scale-[0.98] border border-accent-border hover:border-accent text-accent text-xs font-bold flex items-center space-x-1.5 transition-all cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncingAll ? 'animate-spin text-accent' : ''}`} />
+              <span className="hidden sm:inline">{isSyncingAll ? 'Syncing...' : 'Sync Work'}</span>
+            </button>
 
             {/* Top Close Button for Brother */}
             <button
               type="button"
               onClick={handleCloseWindow}
               title="Close and exit workstation"
-              className="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-600 active:scale-95 border border-rose-500/40 hover:border-rose-400 text-rose-300 hover:text-content-primary text-xs font-bold flex items-center space-x-1 transition-all cursor-pointer ml-1"
+              className="crm-control px-2.5 sm:px-3 py-1 sm:rounded-xl bg-status-danger/10 hover:bg-status-danger/15 active:scale-[0.98] border border-status-danger/25 hover:border-rose-400 text-status-danger hover:text-content-primary text-xs font-bold flex items-center space-x-1 transition-all cursor-pointer ml-1"
             >
               <X className="w-3.5 h-3.5" />
               <span>Close</span>
@@ -840,64 +691,52 @@ export const SubjectHub = () => {
 
       {/* DAILY CADENCE COMPLETION COMPACT BANNER */}
       {isAllTasksCompleted && (
-        <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/25 px-4 py-2 shrink-0 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <div className="flex items-center space-x-2 text-xs font-mono text-emerald-300">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+        <div className="rounded-xl border border-status-success/25 bg-status-success/10 px-4 py-2 shrink-0 flex flex-col sm:flex-row items-center justify-between gap-2">
+          <div className="flex items-center space-x-2 text-xs font-mono text-status-success">
+            <CheckCircle2 className="w-4 h-4 text-status-success shrink-0" />
             <span className="font-bold">ALL {tasks.length} DISCIPLINES COMPLETED FOR TODAY! ({tasks.length}/{tasks.length} DONE)</span>
             <span className="text-content-secondary hidden lg:inline">• Today's session locked & archived</span>
           </div>
 
           <div className="flex items-center space-x-2.5 shrink-0 font-mono text-xs">
-            <div className="flex items-center space-x-1 px-2.5 py-0.5 rounded-lg bg-slate-950/90 border border-emerald-500/40 text-[10px]">
-              <Clock className="w-3 h-3 text-emerald-400 mr-0.5" />
+            <div className="flex items-center space-x-1 px-2.5 py-0.5 rounded-lg bg-surface-elevated border border-status-success/25 text-[11px]">
+              <Clock className="w-3 h-3 text-status-success mr-0.5" />
               <span className="text-content-secondary">UNLOCKS IN:</span>
-              <span className="text-xs font-black text-emerald-400 tracking-wider">
+              <span className="text-xs font-bold text-status-success tracking-wider">
                 {String(timeUntilTomorrow.hours).padStart(2, '0')}:
                 {String(timeUntilTomorrow.minutes).padStart(2, '0')}:
                 {String(timeUntilTomorrow.seconds).padStart(2, '0')}
               </span>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                unlockNewDayTasks();
-                showHubToast('Tomorrow\'s session unlocked successfully! Daily tasks reset to PENDING.', 'success');
-              }}
-              className="py-1 px-2.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-content-primary text-[10px] font-mono font-bold flex items-center space-x-1 transition-all cursor-pointer shadow active:scale-95"
-            >
-              <RotateCcw className="w-3 h-3 text-cyan-400" />
-              <span>Unlock Tomorrow Now</span>
-            </button>
+
           </div>
         </div>
       )}
 
       {/* Grid of Four Locked-Down Task Modules */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 my-1.5 lg:my-2">
+      <div className="w-full grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3 my-1 sm:my-1.5">
 
         {/* ------------------------------------------------------------- */}
         {/* MODULE 1: KEYBOARD PRACTICE (TOUCH TO ENTER BLACK WRITING AREA)*/}
         {/* ------------------------------------------------------------- */}
-        <div 
+        <div
           onClick={() => setIsWritingAreaOpen(true)}
-          className="flex flex-col justify-between rounded-2xl border border-white/[0.08] hover:border-cyan-500/50 bg-surface-raised p-4 sm:p-4.5 shadow-sm relative overflow-hidden cursor-pointer group transition-all duration-300 h-full"
+          className="crm-card flex flex-col justify-between hover:border-accent-border bg-surface-card p-3 sm:p-3.5 lg:p-4 shadow-sm relative overflow-hidden cursor-pointer group transition-all duration-300 min-h-[300px]"
         >
-          {/* Subtle Ambient Hover Glow & Top Scan Accent */}
-          <div className="absolute -top-24 -left-24 w-48 h-48 bg-cyan-500/10 rounded-full blur-2xl group-hover:bg-cyan-500/20 transition-all pointer-events-none" />
-          <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-cyan-400/80 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+          <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-accent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
 
           {/* Header & Status */}
-          <div className="flex items-start justify-between gap-2 border-b border-white/[0.06] pb-3 relative z-10">
-            <div className="flex items-center space-x-3">
+          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-surface-border pb-2 sm:pb-2.5 relative z-10">
+            <div className="flex items-center space-x-2.5">
               <div className="relative">
-                <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center text-cyan-400 group-hover:scale-105 transition-transform shadow-inner shrink-0">
-                  <Terminal className="w-5 h-5" />
+                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-accent/10 border border-accent-border flex items-center justify-center text-accent group-hover:scale-105 transition-transform shadow-inner shrink-0">
+                  <Terminal className="w-4 h-4" />
                 </div>
-                <span className="absolute -top-1.5 -left-1.5 text-[9px] font-black text-cyan-400/80 font-mono bg-surface-raised border border-cyan-500/30 px-1 rounded">01</span>
+                <span className="absolute -top-1.5 -left-1.5 text-[11px] font-bold text-accent font-mono bg-surface-card border border-accent-border px-1 rounded">01</span>
               </div>
               <div>
-                <h2 className="font-bold text-sm text-content-primary tracking-tight group-hover:text-cyan-300 transition-colors">
+                <h2 className="font-bold text-xs sm:text-sm text-content-primary tracking-tight group-hover:text-accent transition-colors">
                   Keyboard Practice
                 </h2>
                 <p className="text-[11px] text-content-secondary mt-0.5">
@@ -909,66 +748,66 @@ export const SubjectHub = () => {
           </div>
 
           {/* Telemetry Summary Banner */}
-          <div className="rounded-xl border border-white/[0.06] bg-slate-950/70 p-2.5 space-y-2 text-xs shadow-inner my-1.5 relative z-10">
-            <div className="flex items-center justify-between border-b border-white/[0.06] pb-1.5">
-              <div className="flex items-center space-x-1.5 text-cyan-400 font-semibold tracking-wide text-[11px]">
-                <Activity className="w-3.5 h-3.5 animate-pulse" />
+          <div className="rounded-xl border border-surface-border bg-surface-elevated p-2 sm:p-2.5 space-y-1.5 text-xs shadow-inner my-1 sm:my-1.5 relative z-10">
+            <div className="flex items-center justify-between border-b border-surface-border pb-1">
+              <div className="flex items-center space-x-1.5 text-accent font-semibold tracking-wide text-[11px]">
+                <Activity className="w-3 h-3 sm:w-3.5 sm:h-3.5 animate-pulse" />
                 <span>TELEMETRY METRICS</span>
               </div>
-              <span className={`px-2 py-0.5 rounded-full text-[9px] font-semibold tracking-wide ${
-                isTypingActive 
-                  ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' 
-                  : typingSeconds > 0 
-                  ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                  : 'bg-slate-800 text-content-secondary'
+              <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold tracking-wide ${
+                isTypingActive
+                  ? 'bg-status-success/10 text-status-success border border-status-success/25'
+                  : typingSeconds > 0
+                  ? 'bg-status-warning/10 text-status-warning border border-status-warning/25'
+                  : 'bg-surface-inset text-content-secondary'
               }`}>
                 {isTypingActive ? '● TYPING ACTIVE' : typingSeconds > 0 ? '❚❚ PAUSED' : 'READY TO WRITE'}
               </span>
             </div>
 
-          <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="bg-white/[0.03] p-2 rounded-lg border border-white/[0.05]">
-                <span className="text-content-secondary text-[9px] font-medium uppercase tracking-wider block">Words</span>
-                <span className={`font-bold font-mono text-sm mt-0.5 block ${
-                  (() => { const t = parseInt(localStorage.getItem('module1_word_target') || '300', 10); return words >= t ? 'text-emerald-400' : 'text-content-primary'; })()
+            <div className="grid grid-cols-3 gap-1.5 sm:gap-2 text-center">
+              <div className="bg-surface-elevated p-1.5 sm:p-2 rounded-lg border border-surface-border">
+                <span className="text-content-secondary text-[11px] font-medium uppercase tracking-wider block">Words</span>
+                <span className={`font-bold font-mono text-xs sm:text-sm mt-0.5 block ${
+                  (() => { const t = wordTarget; return words >= t ? 'text-status-success' : 'text-content-primary'; })()
                 }`}>{words}</span>
-                <span className="text-[9px] text-slate-500 font-mono">/ {parseInt(localStorage.getItem('module1_word_target') || '300', 10)}</span>
+                <span className="text-[11px] text-content-secondary font-mono">/ {wordTarget}</span>
               </div>
-              <div className="bg-white/[0.03] p-2 rounded-lg border border-white/[0.05]">
-                <span className="text-content-secondary text-[9px] font-medium uppercase tracking-wider block">Active Writing</span>
-                <span className="text-cyan-400 font-bold font-mono text-sm mt-0.5 block">{formatTimer(typingSeconds)}</span>
+              <div className="bg-surface-elevated p-1.5 sm:p-2 rounded-lg border border-surface-border">
+                <span className="text-content-secondary text-[11px] font-medium uppercase tracking-wider block">Active Writing</span>
+                <span className="text-accent font-bold font-mono text-xs sm:text-sm mt-0.5 block">{formatTimer(typingSeconds)}</span>
               </div>
-              <div className="bg-white/[0.03] p-2 rounded-lg border border-white/[0.05]">
-                <span className="text-content-secondary text-[9px] font-medium uppercase tracking-wider block">Live WPM</span>
-                <span className="text-teal-400 font-bold font-mono text-sm mt-0.5 block">{liveWpm}</span>
+              <div className="bg-surface-elevated p-1.5 sm:p-2 rounded-lg border border-surface-border">
+                <span className="text-content-secondary text-[11px] font-medium uppercase tracking-wider block">Live WPM</span>
+                <span className="text-status-success font-bold font-mono text-xs sm:text-sm mt-0.5 block">{liveWpm}</span>
               </div>
             </div>
           </div>
 
           {/* Text Preview Snippet */}
-          <div className="flex-1 min-h-[50px] p-3 rounded-xl bg-black/40 border border-white/[0.06] text-xs text-slate-300 leading-relaxed flex flex-col justify-center text-center my-1 relative overflow-hidden group-hover:border-cyan-500/30 transition-colors z-10">
+          <div className="flex-1 min-h-[38px] sm:min-h-[44px] p-2 sm:p-2.5 rounded-xl bg-surface-elevated border border-surface-border text-xs text-content-secondary leading-relaxed flex flex-col justify-center text-center my-1 relative overflow-hidden group-hover:border-accent-border transition-colors z-10">
             {inputText ? (
-              <p className="line-clamp-2 text-slate-200 text-left w-full select-none italic font-mono text-[11px]">
+              <p className="line-clamp-2 text-content-primary text-left w-full select-none italic font-mono text-[11px]">
                 "{inputText}"
               </p>
             ) : (
-              <div className="flex items-center justify-center space-x-2 text-slate-500 text-[11px]">
-                <span className="font-mono text-cyan-400/80">&gt;_</span>
+              <div className="flex items-center justify-center space-x-1.5 text-content-secondary text-[11px]">
+                <span className="font-mono text-accent">&gt;_</span>
                 <span>Terminal buffer empty. Touch card to enter typing terminal...</span>
               </div>
             )}
           </div>
 
           {/* Action Row */}
-          <div className="pt-2 flex items-center gap-2 relative z-10">
-            {inputText.trim() && keyboardTask.status === 'PENDING' ? (
+          <div className="pt-1.5 sm:pt-2 flex items-center gap-2 relative z-10">
+            {inputText.trim() && ['PENDING','REDO'].includes(keyboardTask.status) ? (
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   handleFinishClick();
                 }}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-xs flex items-center justify-center space-x-2 shadow-lg shadow-emerald-500/25 transition-all cursor-pointer active:scale-[0.98]"
+                className="crm-control flex-1 py-2 sm:py-2.5 px-3 sm:px-4 crm-primary font-bold text-xs flex items-center justify-center space-x-1.5 shadow-card transition-all cursor-pointer active:scale-[0.98]"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>SUBMIT PRACTICE ({words} words)</span>
@@ -980,9 +819,9 @@ export const SubjectHub = () => {
                   e.stopPropagation();
                   setIsWritingAreaOpen(true);
                 }}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 via-sky-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-bold text-xs flex items-center justify-center space-x-2 shadow-lg shadow-cyan-500/25 hover:shadow-cyan-500/40 transition-all cursor-pointer active:scale-[0.98]"
+                className="crm-control flex-1 py-2 sm:py-2.5 px-3 sm:px-4 crm-primary font-bold text-xs flex items-center justify-center space-x-1.5 shadow-card transition-all cursor-pointer active:scale-[0.98]"
               >
-                <Maximize2 className="w-4 h-4" />
+                <Maximize2 className="w-3.5 h-3.5" />
                 <span>OPEN FULLSCREEN WRITING</span>
               </button>
             )}
@@ -992,9 +831,9 @@ export const SubjectHub = () => {
                 type="button"
                 onClick={handleClearKeyboard}
                 title="Clear typed text and timer"
-                className="py-2.5 px-3 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 font-semibold text-xs flex items-center justify-center space-x-1 transition-all shrink-0 cursor-pointer"
+                className="crm-control py-2 sm:py-2.5 px-2.5 sm:px-3 border border-status-danger/25 bg-status-danger/10 hover:bg-status-danger/15 text-status-danger font-semibold text-xs flex items-center justify-center space-x-1 transition-all shrink-0 cursor-pointer"
               >
-                <RotateCcw className="w-3.5 h-3.5 text-rose-400" />
+                <RotateCcw className="w-3 h-3 text-status-danger" />
                 <span>CLEAR</span>
               </button>
             )}
@@ -1005,48 +844,48 @@ export const SubjectHub = () => {
         {/* FULLSCREEN WRITING AREA MODAL (PAPER & DARK CANVASES + TIMER) */}
         {/* ============================================================= */}
         {isWritingAreaOpen && (
-          <div className={`fixed inset-0 z-50 flex flex-col p-4 sm:p-8 font-mono animate-in fade-in duration-200 select-none ${
-            isLightWritingCanvas 
-              ? 'bg-[#faf9f5] text-content-primary' 
-              : 'bg-black text-slate-100'
+          <div data-theme={isLightWritingCanvas ? 'light' : 'dark'} className={`fixed inset-0 z-50 flex flex-col p-4 sm:p-8 font-mono animate-in fade-in duration-200 select-none ${
+            isLightWritingCanvas
+              ? 'bg-[#faf9f5] text-content-primary'
+              : 'bg-black text-content-primary'
           }`}>
             {/* Minimalist Top Control Bar */}
-            <div className={`flex items-center justify-between pb-4 border-b text-xs ${
-              isLightWritingCanvas ? 'border-slate-200' : 'border-zinc-900'
+            <div className={`flex flex-wrap gap-2 items-center justify-between pb-3 border-b text-xs ${
+              isLightWritingCanvas ? 'border-surface-border' : 'border-zinc-900'
             }`}>
               <div className="flex items-center space-x-4">
                 <span className={`font-bold flex items-center space-x-2 ${
                   isLightWritingCanvas ? 'text-content-primary' : 'text-content-primary'
                 }`}>
-                  <Terminal className={`w-4 h-4 ${isLightWritingCanvas ? 'text-cyan-600' : 'text-cyan-400'}`} />
-                  <span>TERMINAL ATTESTATION ENCLAVE</span>
+                  <Terminal className={`w-4 h-4 ${isLightWritingCanvas ? 'text-accent' : 'text-accent'}`} />
+                  <span>TYPING PRACTICE</span>
                 </span>
-                
+
                 {/* Visual Status Indicator Pill */}
                 <div className={`flex items-center space-x-2 px-2.5 py-1 rounded-full border text-[11px] font-bold transition-all ${
-                  isTypingActive 
-                    ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40 shadow-[0_0_15px_rgba(16,185,129,0.3)]' 
-                    : typingSeconds > 0 
-                    ? 'bg-amber-500/20 text-amber-400 border-amber-500/40' 
+                  isTypingActive
+                    ? 'bg-status-success/10 text-status-success border-status-success/25 shadow-card'
+                    : typingSeconds > 0
+                    ? 'bg-status-warning/10 text-status-warning border-status-warning/25'
                     : isLightWritingCanvas
-                    ? 'bg-surface-raised text-slate-500 border-slate-200'
-                    : 'bg-zinc-900 text-zinc-500 border-zinc-800'
+                    ? 'bg-surface-card text-content-secondary border-surface-border'
+                    : 'bg-zinc-900 text-content-secondary border-zinc-800'
                 }`}>
                   <span className={`w-2 h-2 rounded-full ${
                     isTypingActive ? 'bg-emerald-400 animate-ping' : typingSeconds > 0 ? 'bg-amber-400' : isLightWritingCanvas ? 'bg-slate-400' : 'bg-zinc-600'
                   }`} />
                   <span>
-                    {isTypingActive 
-                      ? '● RECORDING ACTIVE WRITING TIME' 
-                      : typingSeconds > 0 
-                      ? '❚❚ PAUSED • START TYPING TO RESUME TIMER' 
+                    {isTypingActive
+                      ? '● RECORDING ACTIVE WRITING TIME'
+                      : typingSeconds > 0
+                      ? '❚❚ PAUSED • START TYPING TO RESUME TIMER'
                       : 'READY • TIMER STARTS WHEN YOU TYPE'}
                   </span>
                 </div>
 
                 {/* Free Writing Indicator Pill */}
-                <div className={`hidden md:flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-bold font-mono ${
-                  isLightWritingCanvas ? 'bg-cyan-50 text-cyan-700 border border-cyan-200' : 'bg-cyan-950/50 text-cyan-400 border border-cyan-800/40'
+                <div className={`hidden md:flex items-center space-x-1 px-2 py-0.5 rounded text-[11px] font-bold font-mono ${
+                  isLightWritingCanvas ? 'bg-accent-fill text-accent border border-accent' : 'bg-accent/10 text-accent border border-accent-border'
                 }`}>
                   <span>♾️ FREE WRITING (NO TIME LIMIT)</span>
                 </div>
@@ -1054,25 +893,25 @@ export const SubjectHub = () => {
 
               {/* Center Stopwatch & Full Time */}
               <div className="flex items-center space-x-2 sm:space-x-3">
-                <div className={`flex items-center space-x-2 px-3 sm:px-4 py-1.5 rounded-full border font-mono font-bold shadow-lg transition-all ${
-                  isTypingActive 
-                    ? 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300 ring-2 ring-emerald-500/20' 
+                <div className={`flex items-center space-x-2 px-3 sm:px-4 py-1.5 rounded-full border font-mono font-bold shadow-card transition-all ${
+                  isTypingActive
+                    ? 'bg-status-success/10 border-status-success/25 text-status-success ring-2 ring-emerald-500/20'
                     : isLightWritingCanvas
-                    ? 'bg-surface-raised border-slate-200 text-slate-800 shadow-sm'
+                    ? 'bg-surface-card border-surface-border text-content-primary shadow-sm'
                     : 'bg-zinc-900 border-zinc-800 text-zinc-300'
                 }`}>
-                  <Clock className={`w-4 h-4 ${isTypingActive ? 'text-emerald-400 animate-pulse' : 'text-content-secondary'}`} />
-                  <span className="text-sm tracking-widest">{formatTimer(typingSeconds)}</span>
-                  <span className="text-[10px] opacity-70">ACTIVE</span>
+                  <Clock className={`w-4 h-4 ${isTypingActive ? 'text-status-success animate-pulse' : 'text-content-secondary'}`} />
+                  <span className="text-sm tracking-wider">{formatTimer(typingSeconds)}</span>
+                  <span className="text-[11px] opacity-70">ACTIVE</span>
                 </div>
 
-                <div className={`flex items-center space-x-2 px-3 py-1.5 rounded-full border font-mono font-bold text-xs ${
+                <div className={`hidden lg:flex items-center space-x-2 px-3 py-1.5 rounded-full border font-mono font-bold text-xs ${
                   isLightWritingCanvas
-                    ? 'bg-surface-raised border-slate-200 text-content-secondary'
+                    ? 'bg-surface-card border-surface-border text-content-secondary'
                     : 'bg-zinc-900 border-zinc-800 text-zinc-300'
                 }`} title="Total session duration on this page">
-                  <span className="text-[10px] text-content-secondary font-semibold tracking-wider">FULL TIME:</span>
-                  <span className="text-cyan-400 font-mono tracking-wider">{formatTimer(fullSessionSeconds)}</span>
+                  <span className="text-[11px] text-content-secondary font-semibold tracking-wider">FULL TIME:</span>
+                  <span className="text-accent font-mono tracking-wider">{formatTimer(fullSessionSeconds)}</span>
                 </div>
               </div>
 
@@ -1084,17 +923,17 @@ export const SubjectHub = () => {
                     type="button"
                     onClick={handleClearKeyboard}
                     title="Clear writing buffer"
-                    className="py-1.5 px-3 rounded-lg border border-rose-500/40 bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 text-xs font-bold flex items-center space-x-1.5 transition-all shadow-sm"
+                    className="crm-control py-1.5 px-3 border border-status-danger/25 bg-status-danger/10 hover:bg-status-danger/15 text-status-danger text-xs font-bold flex items-center space-x-1.5 transition-all shadow-sm"
                   >
-                    <RotateCcw className="w-3.5 h-3.5 text-rose-400" />
+                    <RotateCcw className="w-3.5 h-3.5 text-status-danger" />
                     <span>CLEAR</span>
                   </button>
                 )}
 
                 <button
                   type="button"
-                  onClick={handleFinishClick}
-                  className="py-1.5 px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold flex items-center space-x-1.5 shadow-[0_0_20px_rgba(16,185,129,0.35)] transition-all cursor-pointer"
+                  title={words < wordTarget ? 'Minimum '+wordTarget+' words' : 'Submit practice'} disabled={savingPractice || !settingsReady || ['SUBMITTED','VERIFIED'].includes(keyboardTask.status)} onClick={handleFinishClick}
+                  className="crm-control py-1.5 px-4 crm-approve text-xs font-bold flex items-center space-x-1.5 shadow-card transition-all cursor-pointer"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>FINISH</span>
@@ -1103,9 +942,9 @@ export const SubjectHub = () => {
                 <button
                   type="button"
                   onClick={() => setIsWritingAreaOpen(false)}
-                  className={`p-1.5 rounded-lg border transition-colors ${
-                    isLightWritingCanvas 
-                      ? 'border-slate-200 text-content-secondary hover:text-content-primary hover:bg-surface-raised' 
+                  className={`crm-control p-1.5 border transition-colors ${
+                    isLightWritingCanvas
+                      ? 'border-surface-border text-content-secondary hover:text-content-primary hover:bg-surface-card'
                       : 'border-zinc-800 text-zinc-400 hover:text-content-primary hover:bg-zinc-900'
                   }`}
                   title="Minimize writing area (esc)"
@@ -1117,14 +956,14 @@ export const SubjectHub = () => {
 
             {/* In-App Paste Warning Alert Strip */}
             {pasteBlockedAlert && (
-              <div className="my-2 p-2 rounded-lg bg-rose-950 border border-rose-600/80 text-rose-200 text-xs font-mono text-center animate-bounce shadow-xl flex items-center justify-center space-x-2">
-                <AlertOctagon className="w-4 h-4 text-rose-400 shrink-0" />
+              <div className="my-2 p-2 rounded-lg bg-status-danger/10 border border-status-danger/25 text-status-danger text-xs font-mono text-center animate-bounce shadow-card flex items-center justify-center space-x-2">
+                <AlertOctagon className="w-4 h-4 text-status-danger shrink-0" />
                 <span>{pasteBlockedAlert}</span>
               </div>
             )}
 
             {/* Distraction-Free Writing Canvas */}
-            <div className="flex-1 flex flex-col pt-4">
+            <div className="flex-1 min-h-0 flex flex-col pt-4">
               <textarea
                 autoFocus
                 value={inputText}
@@ -1135,32 +974,32 @@ export const SubjectHub = () => {
                 onContextMenu={handleContextMenu}
                 spellCheck="false"
                 placeholder="Start typing manually here. Timer starts automatically when you type and pauses when idle. Clipboard pasting, dragging & dropping text, and context menu inspection are strictly locked down..."
-                className={`w-full flex-1 font-mono text-base sm:text-xl leading-relaxed focus:outline-none resize-none border-none p-2 sm:p-6 ${
+                className={`w-full flex-1 min-h-0 font-mono text-base sm:text-xl leading-relaxed focus-visible:outline-accent resize-none border-none p-2 sm:p-6 ${
                   isLightWritingCanvas
-                    ? 'bg-[#faf9f5] text-content-primary placeholder:text-content-secondary selection:bg-cyan-500 selection:text-content-primary'
-                    : 'bg-black text-slate-100 placeholder:text-zinc-800 selection:bg-cyan-500 selection:text-black canvas-dark'
+                    ? 'bg-[#faf9f5] text-content-primary placeholder:text-content-secondary selection:bg-accent-fill selection:text-accent-on'
+                    : 'bg-black text-content-primary placeholder:text-content-secondary selection:bg-accent-fill selection:text-accent-on canvas-dark'
                 }`}
               />
 
               {/* Bottom Sticky Status Bar */}
-              <div className={`mt-2 pt-3 border-t flex items-center justify-between shrink-0 ${
-                isLightWritingCanvas ? 'border-slate-200 bg-[#faf9f5]' : 'border-zinc-900 bg-black'
+              <div className={`mt-2 pt-3 border-t flex flex-wrap gap-2 items-center justify-between shrink-0 ${
+                isLightWritingCanvas ? 'border-surface-border bg-[#faf9f5]' : 'border-zinc-900 bg-black'
               }`}>
-                <div className="flex items-center space-x-3 sm:space-x-4 text-xs font-mono">
+                <div className="flex flex-wrap items-center gap-2 sm:gap-4 text-xs font-mono">
                   {(() => {
-                    const target = parseInt(localStorage.getItem('module1_word_target') || '300', 10);
+                    const target = wordTarget;
                     const isTargetReached = words >= target;
                     return (
                       <span className={isLightWritingCanvas ? 'text-content-secondary' : 'text-zinc-400'}>
                         <strong className={
-                          isLightWritingCanvas 
-                            ? 'text-content-primary' 
-                            : isTargetReached 
-                            ? 'text-emerald-400' 
+                          isLightWritingCanvas
+                            ? 'text-content-primary'
+                            : isTargetReached
+                            ? 'text-status-success'
                             : 'text-content-primary'
                         }>
                           ({words}/{target})
-                        </strong> words {isTargetReached && <span className="text-emerald-400 ml-0.5">✓</span>}
+                        </strong> words {isTargetReached && <span className="text-status-success ml-0.5">✓</span>}
                       </span>
                     );
                   })()}
@@ -1170,10 +1009,10 @@ export const SubjectHub = () => {
                   <span className={isLightWritingCanvas ? 'text-content-secondary' : 'text-zinc-400'}>
                     <strong className={isLightWritingCanvas ? 'text-content-primary' : 'text-content-primary'}>{liveWpm}</strong> WPM
                   </span>
-                  <span className="px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-bold text-[11px]" title="Active typing duration">
+                  <span className="px-2 py-0.5 rounded bg-accent/10 text-accent border border-accent-border font-bold text-[11px]" title="Active typing duration">
                     ⏱️ Active: {formatTimer(typingSeconds)}
                   </span>
-                  <span className="px-2 py-0.5 rounded bg-sky-500/10 text-sky-300 border border-sky-500/20 font-bold text-[11px]" title="Full session duration">
+                  <span className="px-2 py-0.5 rounded bg-accent/10 text-accent border border-accent-border font-bold text-[11px]" title="Full session duration">
                     ⌛ Full Time: {formatTimer(fullSessionSeconds)}
                   </span>
                 </div>
@@ -1185,29 +1024,27 @@ export const SubjectHub = () => {
         {/* ------------------------------------------------------------- */}
         {/* MODULE 2: ENGLISH ASSESSMENT (WINDOWS 11 FLUENT APP)          */}
         {/* ------------------------------------------------------------- */}
-        <div 
+        <div
           onClick={() => setIsRoadmapOpen(true)}
-          className="lg:col-span-1 flex flex-col justify-between rounded-2xl border border-white/[0.08] hover:border-sky-500/50 bg-surface-raised p-4 sm:p-4.5 shadow-sm relative overflow-hidden group cursor-pointer transition-all duration-300 h-full"
+          className="crm-card flex flex-col justify-between hover:border-accent-border bg-surface-card p-3 sm:p-3.5 lg:p-4 shadow-sm relative overflow-hidden group cursor-pointer transition-all duration-300 min-h-[300px]"
         >
-          {/* Ambient Glow */}
-          <div className="absolute -top-24 -left-24 w-48 h-48 bg-sky-500/10 rounded-full blur-2xl group-hover:bg-sky-500/20 transition-all pointer-events-none" />
-          <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-sky-400/80 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+          <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-accent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
 
           {/* Header & Status */}
-          <div className="flex items-start justify-between gap-2 border-b border-white/[0.06] pb-3 relative z-10">
-            <div className="flex items-center space-x-3">
+          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-surface-border pb-2 sm:pb-2.5 relative z-10">
+            <div className="flex items-center space-x-2.5">
               <div className="relative">
-                <div className="w-10 h-10 rounded-xl bg-sky-500/10 border border-sky-500/25 flex items-center justify-center text-sky-400 group-hover:scale-105 transition-transform shadow-inner shrink-0">
-                  <Zap className="w-5 h-5" />
+                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-accent/10 border border-accent-border flex items-center justify-center text-accent group-hover:scale-105 transition-transform shadow-inner shrink-0">
+                  <Zap className="w-4 h-4" />
                 </div>
-                <span className="absolute -top-1.5 -left-1.5 text-[9px] font-black text-sky-400/80 font-mono bg-surface-raised border border-sky-500/30 px-1 rounded">02</span>
+                <span className="absolute -top-1.5 -left-1.5 text-[11px] font-bold text-accent font-mono bg-surface-card border border-accent-border px-1 rounded">02</span>
               </div>
               <div>
-                <h2 className="font-bold text-sm text-content-primary tracking-tight group-hover:text-sky-300 transition-colors">
+                <h2 className="font-bold text-xs sm:text-sm text-content-primary tracking-tight group-hover:text-accent transition-colors">
                   English Assessment
                 </h2>
                 <p className="text-[11px] text-content-secondary mt-0.5">
-                  AI-powered quiz + live proctoring
+                  Graded quiz and optional camera
                 </p>
               </div>
             </div>
@@ -1215,69 +1052,69 @@ export const SubjectHub = () => {
           </div>
 
           {/* Assessment Engine Features Notice */}
-          <div className="rounded-xl border border-sky-500/20 bg-sky-950/25 p-2.5 text-xs space-y-1 my-1.5 relative z-10">
+          <div className="rounded-xl border border-accent-border bg-accent/10 p-2 sm:p-2.5 text-xs space-y-1 my-1 sm:my-1.5 relative z-10">
             <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-1.5 text-sky-300 font-semibold text-[11px]">
-                <Cpu className="w-3.5 h-3.5 text-sky-400" />
+              <div className="flex items-center space-x-1.5 text-accent font-semibold text-[11px]">
+                <Cpu className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-accent" />
                 <span>DAY-BY-DAY LEARNING QUEST</span>
               </div>
               {module2TimeStatus?.isActive ? (
-                <span className="text-[9px] px-2 py-0.5 rounded-full font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center space-x-1 animate-pulse">
-                  <Clock className="w-3 h-3 text-emerald-400" />
-                  <span>7 PM – 10 PM ACTIVE</span>
+                <span className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-full bg-status-success/10 text-status-success">
+                  <Clock className="w-2.5 h-2.5 text-status-success" />
+                  <span>{module2TimeStatus.isEnabled && !module2TimeStatus.isBypassed ? module2TimeStatus.formattedWindow : "Open all day"}</span>
                 </span>
               ) : (
-                <span className="text-[9px] px-2 py-0.5 rounded-full font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 flex items-center space-x-1">
-                  <Clock className="w-3 h-3 text-amber-400" />
-                  <span>OPENS 7:00 PM</span>
+                <span className="text-[11px] px-1.5 sm:px-2 py-0.5 rounded-full font-bold bg-status-warning/10 text-status-warning border border-status-warning/25 flex items-center space-x-1">
+                  <Clock className="w-2.5 h-2.5 text-status-warning" />
+                  <span>{module2TimeStatus.formattedWindow}</span>
                 </span>
               )}
             </div>
-            <p className="text-[10px] text-content-secondary leading-tight">
-              30 structured daily sessions • {module2QuestionLimit} Gemini questions • Active window: 7:00 PM – 10:00 PM.
+            <p className="text-[11px] text-content-secondary leading-tight">
+              30 daily sessions • {module2QuestionLimit} questions • {zone}
             </p>
           </div>
 
           {/* Interactive Assessment State Card */}
-          <div className="flex-1 min-h-[50px] flex flex-col justify-center my-1 relative z-10">
+          <div className="flex-1 min-h-[40px] sm:min-h-[46px] flex flex-col justify-center my-1 relative z-10">
             {duolingoTask?.status !== 'PENDING' ? (
-              <div className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-950/20 text-center space-y-1.5">
-                <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-500/35 text-emerald-400 flex items-center justify-center mx-auto shadow-inner">
-                  <CheckCircle2 className="w-4 h-4" />
+              <div className="p-2 sm:p-2.5 rounded-xl border border-status-success/25 bg-status-success/10 text-center space-y-1">
+                <div className="w-7 h-7 rounded-lg bg-status-success/10 border border-status-success/25 text-status-success flex items-center justify-center mx-auto shadow-inner">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
                 </div>
                 <div>
                   <h3 className="text-xs sm:text-sm font-bold text-content-primary">
-                    {duolingoTask?.quizScore !== undefined 
-                      ? `Score: ${duolingoTask.quizScore}/${duolingoTask.totalQuestions || module2QuestionLimit} (${duolingoTask.percentage}%)` 
+                    {duolingoTask?.quizScore !== undefined
+                      ? `Score: ${duolingoTask.quizScore}/${duolingoTask.totalQuestions || module2QuestionLimit} (${duolingoTask.percentage}%)`
                       : 'Assessment Completed'}
                   </h3>
-                  <p className="text-[11px] text-amber-400 font-bold">
-                    {duolingoTask?.xpEarned || '+30 XP VERIFIED'}
+                  <p className="text-[11px] text-status-warning font-bold">
+                    {duolingoTask?.xpEarned ?? '0 XP'}
                   </p>
-                  <span className="text-[10px] text-emerald-400/90 font-mono block mt-0.5">
-                    Certified via Windows 11 Engine
+                  <span className="text-[11px] text-status-success font-mono block mt-0.5">
+                    Assessment recorded
                   </span>
                 </div>
               </div>
             ) : (
-              <div className="p-3 rounded-xl border border-white/[0.08] group-hover:border-sky-400/60 bg-slate-950/60 group-hover:bg-sky-950/15 text-center space-y-1.5 transition-all">
-                <div className="w-8 h-8 rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-400 flex items-center justify-center mx-auto group-hover:scale-110 transition-transform shadow-inner">
-                  <Sparkles className="w-4 h-4" />
+              <div className="p-2 sm:p-2.5 rounded-xl border border-surface-border group-hover:border-accent-border bg-surface-elevated group-hover:bg-accent/15 text-center space-y-1 transition-all">
+                <div className="w-7 h-7 rounded-lg bg-accent/10 border border-accent-border text-accent flex items-center justify-center mx-auto group-hover:scale-110 transition-transform shadow-inner">
+                  <Sparkles className="w-3.5 h-3.5" />
                 </div>
                 <div className="space-y-0.5">
-                  <div className="text-xs font-bold text-content-primary tracking-wide">
+                  <div className="text-[11px] sm:text-xs font-bold text-content-primary tracking-wide">
                     TOUCH TO VIEW DAILY SESSIONS
                   </div>
-                  <p className="text-[10px] text-content-secondary">
+                  <p className="text-[11px] text-content-secondary">
                     Day-by-day sequential unlocking • {module2QuestionLimit} questions
                   </p>
                 </div>
-                <div className="flex items-center justify-center space-x-2 pt-0.5">
-                  <span className="px-2 py-0.5 rounded-full bg-slate-800 text-sky-300 text-[9px] font-semibold border border-slate-700">
-                    ⚡ +30 XP Reward
+                <div className="flex items-center justify-center space-x-1.5 pt-0.5">
+                  <span className="px-1.5 sm:px-2 py-0.5 rounded-full bg-surface-inset text-accent text-[11px] font-semibold border border-surface-border">
+                    ⚡ 30 XP on pass
                   </span>
-                  <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 text-[9px] font-semibold border border-slate-700">
-                    ⏱️ Speed Telemetry Active
+                  <span className="px-1.5 sm:px-2 py-0.5 rounded-full bg-surface-inset text-content-secondary text-[11px] font-semibold border border-surface-border">
+                    ⏱️ Speed Telemetry
                   </span>
                 </div>
               </div>
@@ -1285,54 +1122,42 @@ export const SubjectHub = () => {
           </div>
 
           {/* Action Row */}
-          <div className="pt-2 flex items-center gap-2 relative z-10">
+          <div className="pt-1.5 sm:pt-2 flex items-center gap-2 relative z-10">
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 setIsRoadmapOpen(true);
               }}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-content-primary font-bold text-xs flex items-center justify-center space-x-2 shadow-lg shadow-sky-500/25 hover:shadow-sky-500/40 transition-all active:scale-[0.98]"
+              className="crm-control flex-1 py-2 sm:py-2.5 px-3 sm:px-4 crm-primary font-bold text-xs flex items-center justify-center space-x-1.5 shadow-card transition-all active:scale-[0.98]"
             >
-              <Zap className="w-4 h-4" />
-              <span>{duolingoTask?.status !== 'PENDING' ? 'OPEN DAILY QUEST (RETAKE)' : 'OPEN DAILY QUEST (DAY-BY-DAY) →'}</span>
+              <Zap className="w-3.5 h-3.5" />
+              <span>{duolingoTask?.status !== 'PENDING' ? 'OPEN DAILY QUEST (REVIEW)' : 'OPEN DAILY QUEST (DAY-BY-DAY) →'}</span>
             </button>
-            {duolingoTask?.status !== 'PENDING' && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleClearDuolingo();
-                }}
-                title="Clear Assessment Record"
-                className="py-2.5 px-3 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 font-semibold text-xs flex items-center justify-center space-x-1 transition-all shrink-0"
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-rose-400" />
-                <span>CLEAR</span>
-              </button>
-            )}
+
           </div>
         </div>
 
         {/* ------------------------------------------------------------- */}
         {/* MODULE 3: WRITING PRACTICE (EXIF METADATA & CRYPTO HASH)      */}
         {/* ------------------------------------------------------------- */}
-        <div className="lg:col-span-1 flex flex-col justify-between rounded-2xl border border-white/[0.08] hover:border-emerald-500/50 bg-surface-raised p-4 sm:p-4.5 shadow-sm relative overflow-hidden transition-all duration-300 h-full group">
-          {/* Ambient Glow */}
-          <div className="absolute -top-24 -left-24 w-48 h-48 bg-emerald-500/10 rounded-full blur-2xl group-hover:bg-emerald-500/20 transition-all pointer-events-none" />
-          <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-emerald-400/80 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+        {/* ------------------------------------------------------------- */}
+        {/* MODULE 3: WRITING PRACTICE (EXIF METADATA & CRYPTO HASH)      */}
+        {/* ------------------------------------------------------------- */}
+        <div className="crm-card flex flex-col justify-between hover:border-status-success/25 bg-surface-card p-3 sm:p-3.5 lg:p-4 shadow-sm relative overflow-hidden transition-all duration-300 min-h-[300px] group">
+          <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-status-success/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
 
           {/* Header & Status */}
-          <div className="flex items-start justify-between gap-2 border-b border-white/[0.06] pb-3 relative z-10">
-            <div className="flex items-center space-x-3">
+          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-surface-border pb-2 sm:pb-2.5 relative z-10">
+            <div className="flex items-center space-x-2.5">
               <div className="relative">
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center text-emerald-400 shadow-inner shrink-0 group-hover:scale-105 transition-transform">
-                  <FileCheck className="w-5 h-5" />
+                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-status-success/10 border border-status-success/25 flex items-center justify-center text-status-success shadow-inner shrink-0 group-hover:scale-105 transition-transform">
+                  <FileCheck className="w-4 h-4" />
                 </div>
-                <span className="absolute -top-1.5 -left-1.5 text-[9px] font-black text-emerald-400/80 font-mono bg-surface-raised border border-emerald-500/30 px-1 rounded">03</span>
+                <span className="absolute -top-1.5 -left-1.5 text-[11px] font-bold text-status-success font-mono bg-surface-card border border-status-success/25 px-1 rounded">03</span>
               </div>
               <div>
-                <h2 className="font-bold text-sm text-content-primary tracking-tight group-hover:text-emerald-300 transition-colors">
+                <h2 className="font-bold text-xs sm:text-sm text-content-primary tracking-tight group-hover:text-status-success transition-colors">
                   Writing Practice
                 </h2>
                 <p className="text-[11px] text-content-secondary mt-0.5">
@@ -1340,16 +1165,16 @@ export const SubjectHub = () => {
                 </p>
               </div>
             </div>
-            <div className="flex items-center space-x-2">
+            <div className="flex items-center space-x-1.5 sm:space-x-2">
               {isModule3TimeUnlocked ? (
-                <span className="text-[9px] px-2 py-0.5 rounded-full font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center space-x-1 animate-pulse">
-                  <Clock className="w-3 h-3 text-emerald-400" />
-                  <span>7 PM – 10 PM ACTIVE</span>
+                <span className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-full bg-status-success/10 text-status-success">
+                  <Clock className="w-2.5 h-2.5 text-status-success" />
+                  <span>{module2TimeStatus.isEnabled && !module2TimeStatus.isBypassed ? module2TimeStatus.formattedWindow : "Open all day"}</span>
                 </span>
               ) : (
-                <span className="text-[9px] px-2 py-0.5 rounded-full font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 flex items-center space-x-1">
-                  <Clock className="w-3 h-3 text-amber-400" />
-                  <span>OPENS 7:00 PM</span>
+                <span className="text-[11px] px-1.5 sm:px-2 py-0.5 rounded-full font-bold bg-status-warning/10 text-status-warning border border-status-warning/25 flex items-center space-x-1">
+                  <Clock className="w-2.5 h-2.5 text-status-warning" />
+                  <span>{module2TimeStatus.formattedWindow}</span>
                 </span>
               )}
               {renderStatusBadge(writingTask?.status || 'PENDING')}
@@ -1357,22 +1182,22 @@ export const SubjectHub = () => {
           </div>
 
           {/* Assigned 10-Point Handwriting Directive Box */}
-          <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/25 p-2.5 text-xs space-y-1.5 my-1.5 relative z-10">
+          <div className="rounded-xl border border-status-success/25 bg-status-success/10 p-2 sm:p-2.5 text-xs space-y-1 my-1 sm:my-1.5 relative z-10">
             <div className="flex items-center justify-between">
-              <span className="inline-flex items-center space-x-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[9px] font-semibold uppercase tracking-wider">
-                <Sparkles className="w-3 h-3 text-emerald-400" />
+              <span className="inline-flex items-center space-x-1 px-1.5 sm:px-2 py-0.5 rounded-full bg-status-success/10 text-status-success text-[11px] font-semibold uppercase tracking-wider">
+                <Sparkles className="w-2.5 h-2.5 text-status-success" />
                 <span>TODAY'S TOPIC • 10 POINTS</span>
               </span>
-              <span className="text-[10px] text-emerald-400/90 font-medium">
+              <span className="text-[11px] text-status-success font-medium truncate max-w-[130px]">
                 {currentWritingTopic.category}
               </span>
             </div>
 
             <div>
-              <h3 className="text-content-primary font-bold text-xs sm:text-sm tracking-tight leading-snug line-clamp-1">
+              <h3 className="text-content-primary font-bold text-xs tracking-tight leading-snug line-clamp-1">
                 "{currentWritingTopic.title}"
               </h3>
-              <p className="text-[10px] text-content-secondary leading-tight line-clamp-1 mt-0.5">
+              <p className="text-[11px] text-content-secondary leading-tight line-clamp-1 mt-0.5">
                 {currentWritingTopic.description}
               </p>
             </div>
@@ -1382,25 +1207,25 @@ export const SubjectHub = () => {
               <button
                 type="button"
                 onClick={() => {
-                  if (isModule3TimeUnlocked || writingTask?.status !== 'PENDING') {
+                  if (isModule3TimeUnlocked || !canWrite) {
                     setIsWritingTopicModalOpen(true);
                   }
                 }}
-                disabled={!isModule3TimeUnlocked && writingTask?.status === 'PENDING'}
-                className={`w-full py-1.5 px-3 rounded-lg font-semibold text-xs flex items-center justify-center space-x-1.5 transition-all shadow-sm ${
-                  !isModule3TimeUnlocked && writingTask?.status === 'PENDING'
-                    ? 'bg-slate-800/80 text-slate-500 border border-white/[0.06] cursor-not-allowed'
-                    : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 cursor-pointer active:scale-[0.98]'
+                disabled={!isModule3TimeUnlocked && canWrite}
+                className={`crm-control w-full py-1 sm:py-1.5 px-2.5 font-semibold text-[11px] sm:text-xs flex items-center justify-center space-x-1.5 transition-all shadow-sm ${
+                  !isModule3TimeUnlocked && canWrite
+                    ? 'bg-surface-inset text-content-secondary border border-surface-border cursor-not-allowed'
+                    : 'bg-status-success/10 hover:bg-status-success/15 text-status-success border border-status-success/25 cursor-pointer active:scale-[0.98]'
                 }`}
               >
-                {!isModule3TimeUnlocked && writingTask?.status === 'PENDING' ? (
+                {!isModule3TimeUnlocked && canWrite ? (
                   <>
-                    <Lock className="w-3.5 h-3.5 text-amber-400" />
-                    <span>LOCKED • OPENS AT 7:00 PM (WITH MODULE 2)</span>
+                    <Lock className="w-3 h-3 text-status-warning" />
+                    <span>LOCKED • {module2TimeStatus.formattedWindow}</span>
                   </>
                 ) : (
                   <>
-                    <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
+                    <BookOpen className="w-3 h-3 text-status-success" />
                     <span>VIEW ALL 10 POINTS TO WRITE</span>
                   </>
                 )}
@@ -1409,119 +1234,118 @@ export const SubjectHub = () => {
           </div>
 
           {/* Locked State Container when outside 7 PM - 10 PM */}
-          {!isModule3TimeUnlocked && writingTask?.status === 'PENDING' ? (
+          {!isModule3TimeUnlocked && canWrite ? (
             <>
-              <div className="flex-1 min-h-[130px] flex flex-col justify-center my-1.5 p-3 rounded-xl border border-amber-500/25 bg-amber-950/20 text-center space-y-2 relative z-10">
-                <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center mx-auto shadow-inner">
-                  <Lock className="w-4 h-4 text-amber-400" />
+              <div className="flex-1 min-h-[100px] sm:min-h-[120px] flex flex-col justify-center my-1 p-2.5 sm:p-3 rounded-xl border border-status-warning/25 bg-status-warning/10 text-center space-y-1.5 relative z-10">
+                <div className="w-7 h-7 rounded-lg bg-status-warning/10 border border-status-warning/25 text-status-warning flex items-center justify-center mx-auto shadow-inner">
+                  <Lock className="w-3.5 h-3.5 text-status-warning" />
                 </div>
                 <div className="space-y-0.5">
                   <h3 className="text-xs font-bold text-content-primary tracking-wide">
-                    WRITING PRACTICE LOCKED UNTIL 7:00 PM
+                    WRITING LOCKED
                   </h3>
-                  <p className="text-[10px] text-content-secondary leading-tight">
-                    Synchronized with Module 2. Scheduled daily window: 7:00 PM – 10:00 PM.
+                  <p className="text-[11px] text-content-secondary leading-tight">
+                    {module2TimeStatus.formattedWindow} · {zone}
                   </p>
                 </div>
-                <div className="inline-flex items-center justify-center space-x-1.5 px-3 py-1 rounded-full bg-surface-raised/90 border border-amber-500/30 text-amber-300 font-mono text-[10px] font-semibold mx-auto">
-                  <Clock className="w-3 h-3 text-amber-400" />
+                <div className="inline-flex items-center justify-center space-x-1 px-2.5 py-0.5 rounded-full bg-surface-card border border-status-warning/25 text-status-warning font-mono text-[11px] font-semibold mx-auto">
+                  <Clock className="w-2.5 h-2.5 text-status-warning" />
                   <span>Opens in: {module2TimeStatus?.countdownOpen || '00:00:00'}</span>
                 </div>
               </div>
 
               {/* Action Row Locked */}
-              <div className="pt-2 flex items-center gap-2 relative z-10">
+              <div className="pt-1.5 sm:pt-2 flex items-center gap-2 relative z-10">
                 <button
                   type="button"
                   disabled
-                  className="flex-1 py-2.5 px-4 rounded-xl bg-slate-800 text-slate-500 font-bold text-xs flex items-center justify-center space-x-2 cursor-not-allowed border border-white/[0.05]"
+                  className="crm-control flex-1 py-2 sm:py-2.5 px-3 sm:px-4 bg-surface-inset text-content-secondary font-bold text-xs flex items-center justify-center space-x-1.5 cursor-not-allowed border border-surface-border"
                 >
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>LOCKED (OPENS 7:00 PM – 10:00 PM)</span>
+                  <Lock className="w-3 h-3" />
+                  <span>LOCKED ({module2TimeStatus.formattedWindow})</span>
                 </button>
               </div>
             </>
           ) : (
             <>
               {/* Multiple Photo Slots Container (Up to 5 Pages) */}
-              <div className="flex-1 min-h-[50px] flex flex-col justify-center my-1 space-y-1.5 relative z-10">
+              <div className="flex-1 min-h-[44px] flex flex-col justify-center my-1 space-y-1 relative z-10">
                 {/* Slot Header Counter */}
                 <div className="flex items-center justify-between px-1">
-                  <span className="text-[11px] font-semibold text-slate-300 flex items-center space-x-1.5">
-                    <Camera className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="text-[11px] font-semibold text-content-secondary flex items-center space-x-1">
+                    <Camera className="w-3 h-3 text-status-success" />
                     <span>Photo Slots (1 to 5 Pages)</span>
                   </span>
-                  <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${
+                  <span className={`text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-full border ${
                     writingSlots.length > 0
-                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                      : 'bg-slate-800 text-content-secondary border-slate-700'
+                      ? 'bg-status-success/10 text-status-success border-status-success/25'
+                      : 'bg-surface-inset text-content-secondary border-surface-border'
                   }`}>
-                    📸 {writingSlots.length} / 5 Slots Filled
+                    📸 {writingSlots.length} / 5 Filled
                   </span>
                 </div>
 
                 {/* Slots Grid / Active Dropzone */}
                 {writingScanning && (
-                  <div className="rounded-xl border border-emerald-500/30 bg-slate-950/90 p-4 z-20 flex flex-col items-center justify-center space-y-1.5 text-center">
-                    <Activity className="w-5 h-5 text-emerald-400 animate-spin" />
-                    <span className="text-[11px] font-mono text-emerald-400 tracking-wider font-semibold">
-                      EXTRACTING EXIF METADATA & MULTI-PAGE AUDIT...
+                  <div className="rounded-xl border border-status-success/25 bg-surface-elevated p-3 z-20 flex flex-col items-center justify-center space-y-1 text-center">
+                    <Activity className="w-4 h-4 text-status-success animate-spin" />
+                    <span className="text-[11px] font-mono text-status-success tracking-wider font-semibold">
+                      Processing pages…
                     </span>
                   </div>
                 )}
 
                 {!writingScanning && writingSlots.length > 0 ? (
-                  <div className="space-y-1.5">
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-[140px] overflow-y-auto p-1.5 bg-slate-950/60 rounded-xl border border-white/[0.06]">
+                  <div className="space-y-1">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-[110px] sm:max-h-[130px] overflow-y-auto p-1.5 bg-surface-elevated rounded-xl border border-surface-border">
                       {writingSlots.map((slot) => (
-                        <div 
-                          key={slot.id} 
-                          className="relative rounded-xl border border-emerald-500/30 bg-surface-raised/90 overflow-hidden group/slot shadow-md flex flex-col justify-between"
+                        <div
+                          key={slot.id}
+                          className="relative rounded-xl border border-status-success/25 bg-surface-card overflow-hidden group/slot shadow-card flex flex-col justify-between"
                         >
                           <div className="absolute top-1 inset-x-1 flex items-center justify-between z-10">
-                            <span className="px-1.5 py-0.5 rounded-md bg-emerald-950/90 border border-emerald-500/40 text-emerald-300 font-mono font-bold text-[8px]">
+                            <span className="px-1.5 py-0.5 rounded-md bg-status-success/10 border border-status-success/25 text-status-success font-mono font-bold text-[11px]">
                               PAGE {slot.pageNumber}
                             </span>
                             <button
                               type="button"
-                              onClick={(e) => handleRemoveSlot(slot.id, e)}
+                              hidden={!canWrite} onClick={(e) => handleRemoveSlot(slot.id, e)}
                               title={`Remove Page ${slot.pageNumber}`}
-                              className="w-4 h-4 rounded-full bg-rose-950/90 border border-rose-500/60 text-rose-300 hover:text-content-primary hover:bg-rose-600 flex items-center justify-center transition-colors cursor-pointer"
+                              className="w-4 h-4 rounded-full bg-status-danger/10 border border-status-danger/25 text-status-danger hover:text-content-primary hover:bg-status-danger/15 flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <X className="w-2.5 h-2.5" />
                             </button>
                           </div>
 
-                          <div 
+                          <div
                             onClick={() => setActiveSlotZoom(slot)}
-                            className="relative w-full h-16 bg-black cursor-pointer overflow-hidden group/img"
+                            className="relative w-full h-14 bg-black cursor-pointer overflow-hidden group/img"
                             title="Click to view full page photo"
                           >
                             <img src={slot.dataUrl} alt={`Handwritten Page ${slot.pageNumber}`} className="w-full h-full object-cover group-hover/img:scale-105 transition-transform" />
                             <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/img:opacity-100 flex items-center justify-center transition-opacity">
-                              <Maximize2 className="w-4 h-4 text-content-primary" />
+                              <Maximize2 className="w-3.5 h-3.5 text-content-primary" />
                             </div>
                           </div>
 
-                          <div className="p-1 bg-slate-950 border-t border-white/[0.06] text-[8px] text-content-secondary truncate">
-                            <span className="text-emerald-400 font-bold">{slot.fileName || `Page ${slot.pageNumber}`}</span> ({slot.fileSize})
+                          <div className="p-1 bg-surface-elevated border-t border-surface-border text-[11px] text-content-secondary truncate">
+                            <span className="text-status-success font-bold">{slot.fileName || `Page ${slot.pageNumber}`}</span> ({slot.fileSize})
                           </div>
                         </div>
                       ))}
 
-                      {writingSlots.length < 5 && (
-                        <div className="relative rounded-xl border-2 border-dashed border-emerald-500/30 hover:border-emerald-400 bg-slate-950/70 p-2 flex flex-col items-center justify-center text-center transition-colors cursor-pointer group min-h-[64px]">
-                          <Plus className="w-4 h-4 text-emerald-400 mb-0.5 group-hover:scale-110 transition-transform" />
-                          <span className="text-[10px] font-semibold text-emerald-300">
+                      {canWrite && writingSlots.length < 5 && (
+                        <div className="relative rounded-xl border-2 border-dashed border-status-success/25 hover:border-emerald-400 bg-surface-elevated p-1.5 flex flex-col items-center justify-center text-center transition-colors cursor-pointer group min-h-[56px]">
+                          <Plus className="w-3.5 h-3.5 text-status-success mb-0.5 group-hover:scale-110 transition-transform" />
+                          <span className="text-[11px] font-semibold text-status-success">
                             + Add Slot
                           </span>
-                          <span className="text-[8px] text-slate-500">
-                            (Page {writingSlots.length + 1} of 5)
+                          <span className="text-[11px] text-content-secondary">
+                            (Page {writingSlots.length + 1})
                           </span>
                           <input
                             type="file"
-                            multiple
-                            accept="image/*"
+                            multiple accept="image/jpeg,image/png,image/webp"
                             onChange={handleWritingUpload}
                             className="absolute inset-0 opacity-0 cursor-pointer"
                           />
@@ -1530,20 +1354,19 @@ export const SubjectHub = () => {
                     </div>
                   </div>
                 ) : !writingScanning && (
-                  <div className="relative rounded-xl border-2 border-dashed border-white/[0.12] hover:border-emerald-400/80 bg-slate-950/60 hover:bg-emerald-950/15 p-3 text-center transition-all group overflow-hidden flex flex-col items-center justify-center min-h-[85px] cursor-pointer">
-                    <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center text-emerald-400 mb-1.5 group-hover:scale-105 transition-transform shadow-inner">
-                      <Camera className="w-4 h-4" />
+                  <div className="relative rounded-xl border-2 border-dashed border-surface-border hover:border-status-success/25 bg-surface-elevated hover:bg-status-success/15 p-2 sm:p-2.5 text-center transition-all group overflow-hidden flex flex-col items-center justify-center min-h-[58px] sm:min-h-[66px] cursor-pointer">
+                    <div className="w-7 h-7 rounded-lg bg-status-success/10 border border-status-success/25 flex items-center justify-center text-status-success mb-1 group-hover:scale-105 transition-transform shadow-inner">
+                      <Camera className="w-3.5 h-3.5" />
                     </div>
-                    <div className="text-xs font-bold text-slate-200">
+                    <div className="text-[11px] sm:text-xs font-bold text-content-primary">
                       UPLOAD PHOTOS OF HANDWRITTEN PAPER
                     </div>
-                    <p className="text-[10px] text-content-secondary mt-0.5">
+                    <p className="text-[11px] text-content-secondary mt-0.5">
                       Supports multiple pages (up to 5 photo slots) • Tap or select photos
                     </p>
                     <input
                       type="file"
-                      multiple
-                      accept="image/*"
+                      multiple accept="image/jpeg,image/png,image/webp"
                       onChange={handleWritingUpload}
                       className="absolute inset-0 opacity-0 cursor-pointer"
                     />
@@ -1552,29 +1375,29 @@ export const SubjectHub = () => {
 
                 {/* Audit Status Footer */}
                 <div className="flex items-center justify-between pt-0.5 px-0.5">
-                  <span className="text-[10px] text-content-secondary">Physical pen & paper photos</span>
-                  <span className="text-[10px] text-slate-500 font-mono">EXIF & Multi-Page Audit Active</span>
+                  <span className="text-[11px] text-content-secondary">Physical pen & paper</span>
+                  <span className="text-[11px] text-content-secondary font-mono">EXIF & Multi-Page Audit</span>
                 </div>
               </div>
 
               {/* Submit & Clear Action Row */}
-              <div className="pt-2 flex items-center gap-2 relative z-10">
+              <div className="pt-1.5 sm:pt-2 flex items-center gap-2 relative z-10">
                 <button
                   type="button"
-                  onClick={handleSubmitWriting}
-                  className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-xs flex items-center justify-center space-x-2 shadow-lg shadow-emerald-500/25 hover:shadow-emerald-500/40 transition-all cursor-pointer active:scale-[0.98]"
+                  disabled={!canWrite || !writingSlots.length || writingScanning} onClick={handleSubmitWriting}
+                  className="crm-control flex-1 py-2 sm:py-2.5 px-3 sm:px-4 crm-primary font-bold text-xs flex items-center justify-center space-x-1.5 shadow-card transition-all cursor-pointer active:scale-[0.98]"
                 >
-                  <Send className="w-4 h-4" />
-                  <span>SUBMIT HANDWRITTEN ARTIFACT {writingSlots.length > 0 ? `(${writingSlots.length} PAGES)` : ''}</span>
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{canWrite ? "Submit handwritten pages" : "Submitted"} {writingSlots.length > 0 ? `(${writingSlots.length} PAGES)` : ''}</span>
                 </button>
-                {(writingSlots.length > 0 || writingTask?.status !== 'PENDING') && (
+                {canWrite && !writingScanning && writingSlots.length > 0 && (
                   <button
                     type="button"
                     onClick={handleClearWriting}
                     title="Clear Handwritten Notes"
-                    className="py-2.5 px-3 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 font-semibold text-xs flex items-center justify-center space-x-1 transition-all shrink-0 cursor-pointer"
+                    className="crm-control py-2 sm:py-2.5 px-2.5 sm:px-3 border border-status-danger/25 bg-status-danger/10 hover:bg-status-danger/15 text-status-danger font-semibold text-xs flex items-center justify-center space-x-1 transition-all shrink-0 cursor-pointer"
                   >
-                    <RotateCcw className="w-3.5 h-3.5 text-rose-400" />
+                    <RotateCcw className="w-3 h-3 text-status-danger" />
                     <span>CLEAR</span>
                   </button>
                 )}
@@ -1586,25 +1409,23 @@ export const SubjectHub = () => {
         {/* ------------------------------------------------------------- */}
         {/* MODULE 4: DEVELOPER & OS SURVIVAL                             */}
         {/* ------------------------------------------------------------- */}
-        <div 
+        <div
           onClick={() => setIsDeveloperSkillsOpen(true)}
-          className="flex flex-col justify-between rounded-2xl border border-white/[0.08] hover:border-cyan-500/50 bg-surface-raised p-4 sm:p-4.5 shadow-sm relative overflow-hidden cursor-pointer group transition-all duration-300 h-full"
+          className="crm-card flex flex-col justify-between hover:border-accent-border bg-surface-card p-3 sm:p-3.5 lg:p-4 shadow-sm relative overflow-hidden cursor-pointer group transition-all duration-300 h-full"
         >
-          {/* Subtle Ambient Hover Glow & Top Scan Accent */}
-          <div className="absolute -top-24 -left-24 w-48 h-48 bg-cyan-500/10 rounded-full blur-2xl group-hover:bg-cyan-500/20 transition-all pointer-events-none" />
-          <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-cyan-400/80 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+          <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-accent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
 
           {/* Header & Status */}
-          <div className="flex items-start justify-between gap-2 border-b border-white/[0.06] pb-3 relative z-10">
-            <div className="flex items-center space-x-3">
+          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-surface-border pb-2 sm:pb-2.5 relative z-10">
+            <div className="flex items-center space-x-2.5 sm:space-x-3">
               <div className="relative">
-                <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center text-cyan-400 group-hover:scale-105 transition-transform shadow-inner shrink-0">
-                  <Terminal className="w-5 h-5" />
+                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-accent/10 border border-accent-border flex items-center justify-center text-accent group-hover:scale-105 transition-transform shadow-inner shrink-0">
+                  <Terminal className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
                 </div>
-                <span className="absolute -top-1.5 -left-1.5 text-[9px] font-black text-cyan-400/80 font-mono bg-surface-raised border border-cyan-500/30 px-1 rounded">04</span>
+                <span className="absolute -top-1.5 -left-1.5 text-[11px] font-bold text-accent font-mono bg-surface-card border border-accent-border px-1 rounded">04</span>
               </div>
               <div>
-                <h2 className="font-bold text-sm text-content-primary tracking-tight group-hover:text-cyan-300 transition-colors">
+                <h2 className="font-bold text-xs sm:text-sm text-content-primary tracking-tight group-hover:text-accent transition-colors">
                   Developer & OS Survival
                 </h2>
                 <p className="text-[11px] text-content-secondary mt-0.5">
@@ -1616,42 +1437,42 @@ export const SubjectHub = () => {
           </div>
 
           {/* Clean Summary of Progress */}
-          <div className="flex-1 my-2 flex flex-col justify-center">
+          <div className="flex-1 my-1 sm:my-1.5 flex flex-col justify-center">
             {techHardwareTask?.status === 'SUBMITTED' || techHardwareTask?.status === 'VERIFIED' ? (
-              <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-950/20 space-y-2 relative z-10">
+              <div className="p-2.5 sm:p-3 rounded-xl border border-status-success/25 bg-status-success/10 space-y-1.5 relative z-10">
                 <div className="flex items-center justify-between">
-                  <div className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>Skills Verified</span>
+                  <div className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-status-success/10 border border-status-success/25 text-status-success text-[11px] font-semibold">
+                    <CheckCircle2 className="w-3 h-3 text-status-success shrink-0" />
+                    <span>{techHardwareTask.status==='VERIFIED' ? 'Approved' : 'Awaiting review'}</span>
                   </div>
-                  <span className="text-[10px] text-emerald-400/80 font-mono font-medium uppercase">DEV SURVIVAL</span>
+                  <span className="text-[11px] text-status-success font-mono font-medium uppercase">DEV SURVIVAL</span>
                 </div>
 
-                <div className="flex items-center space-x-2">
-                  <Terminal className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span className="text-xs font-bold font-mono text-content-primary">5 OS Tracks Mastered</span>
+                <div className="flex items-center space-x-1.5">
+                  <Terminal className="w-3.5 h-3.5 text-status-success shrink-0" />
+                  <span className="text-xs font-bold font-mono text-content-primary">{techHardwareTask.tracksCleared ?? 0} / 5 tracks mastered</span>
                 </div>
 
-                <div className="pt-1.5 border-t border-emerald-500/15 flex items-center justify-between text-[10px] text-content-secondary font-mono">
+                <div className="pt-1 border-t border-status-success/25 flex items-center justify-between text-[11px] text-content-secondary font-mono">
                   <span>Developer Survival Engine</span>
-                  <span className="text-emerald-400 font-semibold">✓ Completed</span>
+                  <span className="text-status-success font-semibold">{techHardwareTask.score ?? "—"}</span>
                 </div>
               </div>
             ) : (
-              <div className="p-3.5 rounded-xl border border-white/[0.08] group-hover:border-cyan-500/40 bg-slate-950/60 group-hover:bg-cyan-950/15 text-center space-y-2 transition-all relative z-10">
-                <div className="w-8 h-8 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 flex items-center justify-center mx-auto group-hover:scale-110 transition-transform shadow-inner">
-                  <Terminal className="w-4 h-4" />
+              <div className="p-2.5 sm:p-3 rounded-xl border border-surface-border group-hover:border-accent-border bg-surface-elevated group-hover:bg-accent/15 text-center space-y-1.5 transition-all relative z-10">
+                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-accent/10 border border-accent-border text-accent flex items-center justify-center mx-auto group-hover:scale-110 transition-transform shadow-inner">
+                  <Terminal className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
                 <div className="space-y-0.5">
-                  <div className="text-xs font-bold text-content-primary tracking-wide group-hover:text-cyan-200 transition-colors">
+                  <div className="text-xs font-bold text-content-primary tracking-wide group-hover:text-accent transition-colors">
                     Master 5 Core OS Disciplines
                   </div>
-                  <p className="text-[10px] text-content-secondary leading-relaxed px-1">
+                  <p className="text-[11px] text-content-secondary leading-relaxed px-1">
                     Keyboard shortcuts, CLI fundamentals, file architecture, Task Manager triage & Git factory game.
                   </p>
                 </div>
-                <div className="flex items-center justify-center gap-1.5 pt-0.5">
-                  <span className="px-2 py-0.5 rounded-full bg-slate-800 text-cyan-300 text-[9px] font-semibold border border-slate-700">
+                <div className="flex items-center justify-center gap-1 pt-0.5">
+                  <span className="px-2 py-0.5 rounded-full bg-surface-inset text-accent text-[11px] font-semibold border border-surface-border">
                     💻 5 Interactive Tracks
                   </span>
                 </div>
@@ -1660,48 +1481,35 @@ export const SubjectHub = () => {
           </div>
 
           {/* Action Row */}
-          <div className="pt-2 flex items-center gap-2 relative z-10">
+          <div className="pt-1.5 sm:pt-2 flex flex-col sm:flex-row items-center gap-1.5 sm:gap-2 relative z-10">
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 setIsDeveloperSkillsOpen(true);
               }}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-500 to-cyan-500 hover:from-blue-400 hover:to-cyan-400 text-slate-950 font-bold text-xs flex items-center justify-center space-x-2 shadow-lg shadow-cyan-500/25 hover:shadow-cyan-500/40 transition-all cursor-pointer group-hover:scale-[1.01] active:scale-[0.98]"
+              className="crm-control flex-1 w-full py-2 sm:py-2.5 px-3 sm:px-4 crm-primary font-bold text-xs flex items-center justify-center space-x-1.5 shadow-card transition-all cursor-pointer group-hover:scale-[1.01] active:scale-[0.98]"
             >
               <Terminal className="w-3.5 h-3.5 fill-slate-950" />
               <span>{techHardwareTask?.status === 'SUBMITTED' || techHardwareTask?.status === 'VERIFIED' ? 'Review Developer Skills' : 'Launch OS Workstation'}</span>
             </button>
-            {(techHardwareTask?.status === 'SUBMITTED' || techHardwareTask?.status === 'VERIFIED') && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleClearTechHardware();
-                }}
-                title="Clear Developer Skills Audit"
-                className="py-2.5 px-3 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 font-semibold text-xs flex items-center justify-center space-x-1 transition-all shrink-0 cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-rose-400" />
-                <span>CLEAR</span>
-              </button>
-            )}
+
           </div>
         </div>
 
         {/* Fullscreen Zoom Modal for Multi-Slot Photo Inspection */}
         {activeSlotZoom && (
-          <div 
+          <div
             onClick={() => setActiveSlotZoom(null)}
             className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md animate-in fade-in"
           >
-            <div 
+            <div
               onClick={(e) => e.stopPropagation()}
-              className="relative max-w-4xl w-full max-h-[90vh] bg-surface-raised border border-teal-500/50 rounded-2xl overflow-hidden flex flex-col shadow-2xl"
+              className="relative max-w-4xl w-full max-h-[90vh] bg-surface-card border border-status-success/25 rounded-2xl overflow-hidden flex flex-col shadow-card"
             >
-              <div className="p-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
-                <div className="flex items-center space-x-2 text-xs font-mono text-teal-300">
-                  <span className="px-2 py-0.5 rounded bg-teal-500/20 font-bold border border-teal-500/30">
+              <div className="p-3 bg-surface-elevated border-b border-surface-border flex items-center justify-between">
+                <div className="flex items-center space-x-2 text-xs font-mono text-status-success">
+                  <span className="px-2 py-0.5 rounded bg-status-success/10 font-bold border border-status-success/25">
                     PAGE {activeSlotZoom.pageNumber}
                   </span>
                   <span className="text-content-primary font-bold">{activeSlotZoom.fileName}</span>
@@ -1710,7 +1518,7 @@ export const SubjectHub = () => {
                 <button
                   type="button"
                   onClick={() => setActiveSlotZoom(null)}
-                  className="p-1.5 rounded-lg text-content-secondary hover:text-content-primary hover:bg-slate-800 transition-colors cursor-pointer"
+                  className="crm-control p-1.5 text-content-secondary hover:text-content-primary hover:bg-accent-muted transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -1724,17 +1532,18 @@ export const SubjectHub = () => {
 
       </div>
 
+      <PracticeStudio />
       {/* Floating In-App Toast Notification (Zero Browser Alerts) */}
       {hubNotification && (
-        <div className={`fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl border text-xs font-mono font-semibold shadow-2xl flex items-center space-x-2.5 animate-in fade-in slide-in-from-bottom-2 ${
+        <div className={`fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl border text-xs font-mono font-semibold shadow-card flex items-center space-x-2.5 animate-in fade-in slide-in-from-bottom-2 ${
           hubNotification.type === 'error'
-            ? 'bg-rose-950/95 border-rose-500 text-rose-200 shadow-[0_0_25px_rgba(244,63,94,0.3)]'
-            : 'bg-surface-raised/95 border-cyan-500/50 text-cyan-300 shadow-[0_0_25px_rgba(6,182,212,0.3)]'
+            ? 'bg-status-danger/10 border-rose-500 text-status-danger shadow-card'
+            : 'bg-surface-card border-accent-border text-accent shadow-card'
         }`}>
           {hubNotification.type === 'error' ? (
-            <AlertOctagon className="w-4 h-4 text-rose-400 shrink-0" />
+            <AlertOctagon className="w-4 h-4 text-status-danger shrink-0" />
           ) : (
-            <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-accent shrink-0" />
           )}
           <span>{hubNotification.msg}</span>
         </div>
@@ -1743,13 +1552,13 @@ export const SubjectHub = () => {
 
       {/* 10-Point Handwriting Assignment Sheet Modal */}
       {isWritingTopicModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-xl animate-in fade-in select-none">
-          <div className="w-full max-w-3xl rounded-2xl border border-teal-500/40 bg-surface-raised/95 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-            
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-surface-elevated backdrop-blur-xl animate-in fade-in select-none">
+          <div className="w-full max-w-3xl rounded-2xl border border-status-success/25 bg-surface-card shadow-card overflow-hidden flex flex-col max-h-[90vh]">
+
             {/* Header */}
-            <div className="px-6 py-4 border-b border-slate-800 bg-slate-950/60 flex items-center justify-between">
+            <div className="px-6 py-4 border-b border-surface-border bg-surface-elevated flex items-center justify-between">
               <div className="flex items-center space-x-2.5">
-                <div className="w-8 h-8 rounded-xl bg-teal-500/20 border border-teal-500/40 flex items-center justify-center text-teal-400">
+                <div className="w-8 h-8 rounded-xl bg-status-success/10 border border-status-success/25 flex items-center justify-center text-status-success">
                   <BookOpen className="w-4 h-4" />
                 </div>
                 <div>
@@ -1765,7 +1574,7 @@ export const SubjectHub = () => {
               <button
                 type="button"
                 onClick={() => setIsWritingTopicModalOpen(false)}
-                className="w-8 h-8 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-content-secondary hover:text-content-primary flex items-center justify-center transition-colors cursor-pointer"
+                className="crm-control w-8 h-8 bg-surface-inset hover:bg-accent-muted text-content-secondary hover:text-accent flex items-center justify-center transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1773,32 +1582,32 @@ export const SubjectHub = () => {
 
             {/* Content Body: Lined Notebook Paper Aesthetic */}
             <div className="p-6 overflow-y-auto space-y-5 flex-1 font-sans">
-              
+
               {/* Topic Hero Card */}
-              <div className="rounded-xl border border-teal-500/30 bg-teal-950/20 p-4 space-y-2">
+              <div className="rounded-xl border border-status-success/25 bg-status-success/10 p-4 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="px-2.5 py-0.5 rounded-full bg-teal-500/20 border border-teal-500/30 text-teal-300 text-[10px] font-mono font-bold uppercase tracking-wider">
+                  <span className="px-2.5 py-0.5 rounded-full bg-status-success/10 border border-status-success/25 text-status-success text-[11px] font-mono font-bold uppercase tracking-wider">
                     {currentWritingTopic.category}
                   </span>
-                  <span className="text-[11px] text-teal-400 font-mono font-semibold">
+                  <span className="text-[11px] text-status-success font-mono font-semibold">
                     1 TOPIC FOR TODAY • CERTIFIED CURRICULUM
                   </span>
                 </div>
-                <h2 className="text-lg sm:text-xl font-extrabold text-content-primary tracking-tight">
+                <h2 className="text-lg sm:text-xl font-bold text-content-primary tracking-tight">
                   "{currentWritingTopic.title}"
                 </h2>
-                <p className="text-xs text-slate-300 leading-relaxed">
+                <p className="text-xs text-content-secondary leading-relaxed">
                   {currentWritingTopic.description}
                 </p>
               </div>
 
               {/* Instructions Bar */}
-              <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs space-y-1">
+              <div className="p-3.5 rounded-xl bg-status-warning/10 border border-status-warning/25 text-status-warning text-xs space-y-1">
                 <div className="font-bold flex items-center space-x-1.5">
-                  <Edit3 className="w-4 h-4 text-amber-400 shrink-0" />
+                  <Edit3 className="w-4 h-4 text-status-warning shrink-0" />
                   <span>Physical Handwriting Instructions:</span>
                 </div>
-                <ol className="list-decimal list-inside text-[11px] text-slate-300 space-y-0.5 font-mono pt-1">
+                <ol className="list-decimal list-inside text-[11px] text-content-secondary space-y-0.5 font-mono pt-1">
                   <li>Take a clean physical sheet of paper or notebook and a pen.</li>
                   <li>Write the Topic Title clearly at the top of your paper.</li>
                   <li>Write down all 10 points below neatly in your own handwriting.</li>
@@ -1808,20 +1617,20 @@ export const SubjectHub = () => {
 
               {/* The 10 Points List */}
               <div className="space-y-2.5 pt-1">
-                <h4 className="text-xs font-mono font-bold text-teal-400 uppercase tracking-wider">
+                <h4 className="text-xs font-mono font-bold text-status-success uppercase tracking-wider">
                   The 10 Points to Write on Paper:
                 </h4>
 
                 <div className="space-y-2">
                   {currentWritingTopic.points?.map((point, idx) => (
-                    <div 
+                    <div
                       key={idx}
-                      className="p-3 sm:p-3.5 rounded-xl bg-slate-950/70 border border-slate-800/90 flex items-start space-x-3 transition-colors hover:border-teal-500/40"
+                      className="p-3 sm:p-3.5 rounded-xl bg-surface-elevated border border-surface-border flex items-start space-x-3 transition-colors hover:border-status-success/25"
                     >
-                      <span className="w-7 h-7 rounded-lg bg-teal-500/15 border border-teal-500/30 text-teal-300 font-mono font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
+                      <span className="w-7 h-7 rounded-lg bg-status-success/10 border border-status-success/25 text-status-success font-mono font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
                         {String(idx + 1).padStart(2, '0')}
                       </span>
-                      <p className="text-xs sm:text-sm text-slate-200 leading-relaxed pt-0.5">
+                      <p className="text-xs sm:text-sm text-content-primary leading-relaxed pt-0.5">
                         {point}
                       </p>
                     </div>
@@ -1832,7 +1641,7 @@ export const SubjectHub = () => {
             </div>
 
             {/* Modal Footer (Daily Topic Automatically Generated for Today) */}
-            <div className="px-6 py-4 border-t border-slate-800 bg-slate-950/60 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="px-6 py-4 border-t border-surface-border bg-surface-elevated flex flex-col sm:flex-row items-center justify-between gap-3">
               <div className="flex items-center space-x-2 text-xs font-mono text-content-secondary">
                 <span className="w-2 h-2 rounded-full bg-teal-400 animate-pulse"></span>
                 <span>{currentWritingTopic.source === 'gemini-ai' ? '✨ Daily Topic • Synthesized by Google Gemini AI' : '✨ Daily Topic • 10 Points Assigned'}</span>
@@ -1842,7 +1651,7 @@ export const SubjectHub = () => {
                 <button
                   type="button"
                   onClick={() => setIsWritingTopicModalOpen(false)}
-                  className="w-full sm:w-auto py-2.5 px-4 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-mono font-semibold transition-all cursor-pointer"
+                  className="crm-control w-full sm:w-auto py-2.5 px-4 border border-surface-border bg-surface-inset hover:bg-accent-muted text-content-secondary text-xs font-mono font-semibold transition-all cursor-pointer"
                 >
                   Close Sheet
                 </button>
@@ -1850,9 +1659,9 @@ export const SubjectHub = () => {
                 <button
                   type="button"
                   onClick={() => setIsWritingTopicModalOpen(false)}
-                  className="w-full sm:w-auto py-2.5 px-5 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-mono font-bold flex items-center justify-center space-x-2 shadow-[0_0_20px_rgba(20,184,166,0.4)] transition-all cursor-pointer"
+                  className="crm-control w-full sm:w-auto py-2.5 px-5 crm-primary text-xs font-mono font-bold flex items-center justify-center space-x-2 shadow-card transition-all cursor-pointer"
                 >
-                  <CheckCircle2 className="w-4 h-4 text-slate-950" />
+                  <CheckCircle2 className="w-4 h-4 text-accent-on" />
                   <span>I Finished Writing → Upload Photo</span>
                 </button>
               </div>
@@ -1864,10 +1673,10 @@ export const SubjectHub = () => {
 
       {/* Module 2 Daily Learning Quest Roadmap Landing */}
       {isRoadmapOpen && (
-        <Module2RoadmapLanding 
+        <Module2RoadmapLanding
           onBack={() => setIsRoadmapOpen(false)}
           onStartSession={(session) => {
-            setActiveSession(session);
+            setActiveSession(duolingoTask?.status==='VERIFIED' ? {...session,practiceMode:true} : session);
             setIsRoadmapOpen(false);
             setIsEnglishQuizOpen(true);
           }}
@@ -1878,13 +1687,13 @@ export const SubjectHub = () => {
 
       {/* Windows 11 English Assessment Engine Modal */}
       {isEnglishQuizOpen && (
-        <EnglishQuizModal 
-          isOpen={isEnglishQuizOpen} 
+        <EnglishQuizModal
+          isOpen={isEnglishQuizOpen}
           activeSession={activeSession}
           onClose={() => {
             setIsEnglishQuizOpen(false);
             setIsRoadmapOpen(true);
-          }} 
+          }}
         />
       )}
 
@@ -1892,17 +1701,17 @@ export const SubjectHub = () => {
       {isDeveloperSkillsOpen && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-surface-base animate-in fade-in zoom-in-95 select-none">
           <div className="w-full min-h-screen relative flex flex-col">
-            <button 
+            <button
               onClick={() => setIsDeveloperSkillsOpen(false)}
-              className="fixed top-4 right-4 w-10 h-10 rounded-full bg-slate-800/80 hover:bg-rose-500 text-content-primary flex items-center justify-center border border-white/[0.1] shadow-xl z-50 transition-colors cursor-pointer"
+              className="fixed top-4 right-4 w-10 h-10 rounded-full bg-surface-inset hover:bg-status-danger/15 text-content-primary flex items-center justify-center border border-surface-border shadow-card z-50 transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
             <Module4DeveloperSkills
               onClose={() => setIsDeveloperSkillsOpen(false)}
-              onComplete={() => {
-                submitTechHardwarePractice({ tracksCleared: 5 });
-                showHubToast('Module 4: Developer OS Skills cleared successfully!');
+              onComplete={async (data) => {
+                if (!await submitTechHardwarePractice(data)) return;
+                showHubToast('Module 4: Developer OS Skills submitted successfully!');
                 setIsDeveloperSkillsOpen(false);
               }}
             />

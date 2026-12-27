@@ -1,0 +1,261 @@
+/* The name stays legible before the camera moves into the initial. */
+@property --vc-window {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+.vc-stage {
+  --vc-duration: 2.95s;
+  --vc-bg: #0B1020;
+  --vc-bg-bottom: #171D3F;
+  --vc-spot: rgb(99 102 241 / 34%);
+  --vc-text: #FFFFFF;
+  --vc-eyebrow: #A5B4FC;
+  --vc-muted: rgb(203 213 225 / 72%);
+  --vc-mark-bg: rgb(99 102 241 / 24%);
+  --vc-mark-border: rgb(165 180 252 / 36%);
+  --vc-dot: #34D399;
+
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  overflow: hidden;
+  user-select: none;
+  cursor: pointer;
+  animation: vc-life var(--vc-duration) linear both;
+}
+
+[data-theme="light"] .vc-stage {
+  --vc-bg: #FFFFFF;
+  --vc-bg-bottom: #EEF2FF;
+  --vc-spot: rgb(79 70 229 / 16%);
+  --vc-text: #0F172A;
+  --vc-eyebrow: #4F46E5;
+  --vc-muted: #64748B;
+  --vc-mark-bg: #EEF2FF;
+  --vc-mark-border: #C7D2FE;
+  --vc-dot: #059669;
+}
+
+.vc-scene {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, var(--vc-bg), var(--vc-bg-bottom));
+  mask-image: radial-gradient(circle, transparent var(--vc-window), #000 calc(var(--vc-window) + 3vmin));
+  animation: vc-open var(--vc-duration) linear both;
+}
+.vc-zoom {
+  transform-origin: var(--initial, 50%) 50%;
+  animation: vc-zoom-in var(--vc-duration) both;
+}
+
+/* Subtle overhead spotlight wash */
+.vc-spotlight {
+  position: absolute;
+  top: -28vh;
+  left: 50%;
+  width: 90vmax;
+  height: 60vh;
+  transform: translateX(-50%);
+  background: radial-gradient(ellipse at center, var(--vc-spot), transparent 68%);
+  filter: blur(24px);
+  pointer-events: none;
+  animation: vc-spot-fade var(--vc-duration) ease both, vc-drift 2.4s ease-in-out both;
+}
+.vc-orbit {
+  position: absolute;
+  inset: -30%;
+  background:
+    radial-gradient(ellipse 26% 36% at 22% 60%, var(--vc-spot), transparent 90%),
+    radial-gradient(ellipse 22% 32% at 74% 52%, var(--vc-spot), transparent 90%);
+  animation: vc-orbit 2.4s ease-in-out both;
+}
+@keyframes vc-drift {
+  from { transform: translateX(-64%) scale(.86); }
+  to { transform: translateX(-35%) scale(1.25); }
+}
+@keyframes vc-orbit {
+  from { opacity: 0; transform: rotate(-12deg) scale(.7); }
+  52% { opacity: .72; }
+  to { opacity: 0; transform: rotate(18deg) scale(1.25); }
+}
+
+/* Bold editorial hero typography */
+.vc-hero {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 24px;
+  pointer-events: none;
+}
+
+.vc-brand-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 26px;
+  animation: vc-rise 560ms 80ms cubic-bezier(.16, 1, .3, 1) both, vc-clear 300ms 1.3s ease-in forwards;
+}
+.vc-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--vc-mark-bg);
+  border: 1px solid var(--vc-mark-border);
+  color: var(--vc-eyebrow);
+}
+.vc-mark svg { width: 18px; height: 18px; }
+.vc-brand-name {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--vc-muted);
+}
+
+.vc-mask { overflow: hidden; }
+.vc-eyebrow {
+  display: block;
+  font-size: clamp(18px, 3vw, 24px);
+  font-weight: 500;
+  letter-spacing: -.01em;
+  color: var(--vc-eyebrow);
+  margin-bottom: 2px;
+  animation: vc-caption 620ms 220ms cubic-bezier(.16, 1, .3, 1) both, vc-clear 300ms 1.3s ease-in forwards;
+}
+.vc-title {
+  margin: 0;
+  max-width: min(88vw, 52rem);
+  font-size: clamp(44px, 8.8vw, 82px);
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -.045em;
+  color: var(--vc-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: vc-focus 900ms 150ms cubic-bezier(.16, 1, .3, 1) both;
+}
+.vc-title span {
+  display: inline-block;
+  white-space: pre;
+  animation: vc-letter 470ms cubic-bezier(.18,.78,.24,1) backwards;
+}
+@keyframes vc-letter {
+  from { opacity: 0; transform: translateY(.32em) scale(.85); filter: blur(8px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+
+.vc-meta-row {
+  margin-top: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--vc-muted);
+  animation: vc-rise 520ms 580ms cubic-bezier(.16, 1, .3, 1) both, vc-clear 300ms 1.3s ease-in forwards;
+}
+.vc-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--vc-dot);
+  box-shadow: 0 0 10px var(--vc-dot);
+}
+
+.vc-hint {
+  position: absolute;
+  z-index: 3;
+  bottom: max(22px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .04em;
+  color: var(--vc-muted);
+  pointer-events: none;
+  animation: vc-hint-fade 1.5s ease both;
+}
+
+@keyframes vc-life {
+  0%, 75% { opacity: 1; }
+  89% { opacity: 0; pointer-events: none; }
+  100% { opacity: 0; pointer-events: none; }
+}
+@keyframes vc-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes vc-caption {
+  from { opacity: 0; transform: translateY(110%); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes vc-focus {
+  from { opacity: 0; transform: scale(.68); filter: blur(9px); }
+  68% { opacity: 1; transform: scale(1.035); filter: blur(0); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@keyframes vc-clear {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes vc-zoom-in {
+  0%, 49% { transform: translate(0,0) scale(1); animation-timing-function: cubic-bezier(.5,0,.65,.4); }
+  64% { transform: translate(var(--pan),var(--rise)) scale(2.6); animation-timing-function: cubic-bezier(.42,0,.62,1); }
+  86%, 100% { transform: translate(var(--pan),var(--rise)) scale(22); }
+}
+@keyframes vc-open {
+  0%, 68% { --vc-window: 0px; animation-timing-function: cubic-bezier(.6,0,.27,1); }
+  90%, 100% { --vc-window: 76vmax; }
+}
+@keyframes vc-spot-fade {
+  0% { opacity: 0; }
+  18%, 54% { opacity: 1; }
+  74%, 100% { opacity: 0; }
+}
+@keyframes vc-hint-fade {
+  0%, 24% { opacity: 0; }
+  45%, 78% { opacity: .9; }
+  100% { opacity: 0; }
+}
+
+/* Align the first workspace elements with the opening in the name. */
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-opening header:has([data-workspace-logo]) {
+    animation: vc-header 440ms 2.22s ease-out backwards;
+  }
+  .workspace-opening .grid > .crm-card:nth-child(-n+6),
+  .dashboard-metrics > .crm-card {
+    animation: vc-card 400ms cubic-bezier(.2,.8,.25,1) backwards;
+    animation-delay: calc(var(--start, 80ms) + var(--step, 0ms));
+  }
+  .workspace-opening .grid > .crm-card { --start: 2220ms; }
+  :is(.workspace-opening .grid, .dashboard-metrics) > .crm-card:nth-child(2) { --step: 65ms; }
+  :is(.workspace-opening .grid, .dashboard-metrics) > .crm-card:nth-child(3) { --step: 130ms; }
+  :is(.workspace-opening .grid, .dashboard-metrics) > .crm-card:nth-child(n+4) { --step: 195ms; }
+  @media (min-width: 1024px) {
+    .admin-sidebar.open { animation: vc-sidebar 420ms cubic-bezier(.2,.8,.25,1); }
+  }
+}
+@keyframes vc-header {
+  from { opacity: 0; translate: 0 -10px; }
+}
+@keyframes vc-sidebar {
+  from { opacity: 0; translate: -32px 0; }
+}
+@keyframes vc-card {
+  from { opacity: 0; translate: 0 18px; scale: .975; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vc-stage { display: none; }
+}

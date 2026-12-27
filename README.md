@@ -1,161 +1,79 @@
-# Sentinel Proctor • Brother Compliance SaaS & Forensic Intelligence Portal 🛡️👁️
+# RBC · Sentinel Proctor
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Node.js-20.x-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js" />
-  <img src="https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React 18" />
-  <img src="https://img.shields.io/badge/Vite-5.x-646CFF?style=for-the-badge&logo=vite&logoColor=white" alt="Vite" />
-  <img src="https://img.shields.io/badge/Tailwind_CSS-3.4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white" alt="Tailwind CSS" />
-  <img src="https://img.shields.io/badge/MongoDB-Atlas_Cloud-47A248?style=for-the-badge&logo=mongodb&logoColor=white" alt="MongoDB Atlas" />
-  <img src="https://img.shields.io/badge/Google_Gemini-AI_Engine-8E75B2?style=for-the-badge&logo=google&logoColor=white" alt="Google Gemini" />
-  <img src="https://img.shields.io/badge/Docker-Containerized-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker" />
-  <img src="https://img.shields.io/badge/Render-Deployed_Live-46E3B7?style=for-the-badge&logo=render&logoColor=black" alt="Render" />
-</p>
+RBC is a learning and assessment workspace for a supervisor and individual candidates. React and Vite serve the browser interface. Express provides the API. MongoDB stores accounts, candidate records, review history and page previews.
 
-An enterprise-grade, anti-cheat compliance and task tracking system engineered with the **MERN Stack** (MongoDB Atlas + Express + React 18 + Node.js) paired with **Google Gemini AI**.
+## Review locally
 
-Engineered for strict remote candidate oversight, authentic skill attestation, and anti-bypass proctoring across 4 core daily disciplines.
+Use Node.js 22.13 or newer, npm, MongoDB and Chrome. From the RBC folder run the following commands.
 
----
-
-## 🌐 Live Production Deployment
-
-| Service | Direct URL | Description |
-| :--- | :--- | :--- |
-| **🛡️ Admin Surveillance Gate** | [brother-compliance-saas.onrender.com](https://brother-compliance-saas.onrender.com/) | Master control room, archives & forensics *(Passcode: Set via `$ADMIN_PASSCODE`)* |
-| **🎯 Candidate Workstation** | [brother-compliance-saas.onrender.com/test](https://brother-compliance-saas.onrender.com/test) | Dedicated, distraction-free candidate portal for daily tasks |
-| **📡 Health Check API** | [brother-compliance-saas.onrender.com/api/health](https://brother-compliance-saas.onrender.com/api/health) | Live backend and gatekeeper operational status |
-
----
-
-## 🌟 Architecture & Dual-Enclave Partitioning
-
-```mermaid
-flowchart TB
-    subgraph CandidateEnclave["🎯 Candidate Portal (/test, /candidate)"]
-        M1["Module 1: Keyboard Ninja\n(Active Keystroke Stopwatch & Word Target)"]
-        M2["Module 2: English Assessment\n(Duolingo screenshot upload)"]
-        M3["Module 3: Handwritten Paper Upload\n(Gemini AI generated topics)"]
-        M4["Module 4: Developer & OS Survival\n(Shortcut Lab, Terminal, File Architect, Crash Doctor, Git)"]
-        CloseBtn["Top 'Close' Button\n(Dual-layer window/session exit)"]
-    end
-
-    subgraph BackendGateway["⚡ Express REST & Real-Time Sync Hub (Render)"]
-        Gatekeepers["Gatekeepers:\nAnti-Paste • EXIF Audit • SHA-256 Collision • Telemetry"]
-        SyncHub["Real-Time Sync Hub\n(/api/sync/*)"]
-        GeminiService["Google Gemini AI Engine\n(Dynamic Question Generator & Daily Topic Synthesizer)"]
-    end
-
-    subgraph SupervisorEnclave["🛡️ Supervisor Command Center (/admin)"]
-        Sidebar["Admin Sidebar Shell\n(Modules 1-4 • Submissions • Archive)"]
-        AdminAuth["Passcode Gate (Local Storage Override)"]
-        AdminMod1["/admin/module-1: Keyboard Ninja Tracking"]
-        AdminMod2["/admin/module-2: English Assessment Approvals"]
-        AdminMod3["/admin/module-3: Handwritten Paper Uploads"]
-        AdminMod4["/admin/module-4: Developer & OS Survival Status"]
-        Submissions["Submissions Audit Center & 1-Click Archive"]
-        Archive["Daily Archive (Consolidated Capsules)"]
-        Alarm["Emergency Red Lockdown & Tsunami Siren"]
-    end
-
-    subgraph CloudStorage["☁️ Cloud Database"]
-        Atlas[("MongoDB Atlas Cloud\n(Tasks, Submissions, Sessions, Archives)")]
-    end
-
-    CandidateEnclave <-->|REST API + Telemetry| BackendGateway
-    SupervisorEnclave <-->|REST API| BackendGateway
-    BackendGateway <--> CloudStorage
-    BackendGateway <-->|Generative AI API| GeminiService
+```powershell
+npm.cmd run install:all
+npm.cmd run review
 ```
 
----
+Open [the local review](http://127.0.0.1:5178) and choose **Supervisor**. In a separate private window open [the candidate workspace](http://127.0.0.1:5178/test) and choose **Anu** or **Bala**. Separate browser profiles keep the login cookies independent. The supervisor must select the same candidate to see that person's work.
 
-## 🎯 The Candidate Enclave (`/test`, `/candidate`, `/brother`)
+The launcher starts a temporary, loopback-only MongoDB on port 57505, Express on 5005 and Vite on 5178. Set `MONGOD_PATH` to the executable if MongoDB is outside its default installation location. On Windows the launcher defaults to MongoDB Server 8.3. Stop the launcher with Ctrl+C. Each restart creates fresh sample accounts and a new database in the system temporary folder. Use synthetic data only. Files from previous sessions can remain in the temporary folder.
 
-* **Zero Distraction Isolation**: All supervisor headers, sidebar navigation, dispatch controls, and administrative actions are **100% removed** for the candidate.
-* **Top "Close" Command Bar**: A prominent `[ ✕ Close ]` button is pinned to the header command bar.
-* **Permanent Cyber Dark Aesthetics**: Military-grade obsidian backdrop (`#080c14`) with glassmorphic cards, luminous cyan accents, sequence numbering (`01`, `02`, `03`, `04`), and high-contrast typography.
-* **Unified Status System**: Clean, readable indicators (`Not Started`, `Under Review`, `✓ Verified`, `⚠ Strike Issued`).
+Review mode skips the project environment file, uses a fresh session secret, opens assessment hours and uses the offline question and writing-topic sources. The sample login buttons and sign-in middleware belong only to the local launcher.
 
----
+## Workflows
 
-## 📋 The 4 Upgraded Daily Disciplines (Expanded Curriculum)
+| Area | Candidate | Supervisor |
+| --- | --- | --- |
+| Typing | Write a draft and meet the configured word count. | Set the quota, inspect the submitted text and review typing statistics. |
+| English | Start an unlocked day or practise a lesson. Graded attempts award 30 XP at 70% or higher. | Configure the question count, unlocked day, schedule, and bypass. Review results or join an optional video session. |
+| Handwriting | Upload one to five JPEG, PNG or WebP pages, each at most 5 MB and 25 megapixels. | Check each image, OCR text, duplicate indication and available capture metadata. |
+| Developer skills | Practise shortcuts, terminal commands, file handling, process diagnosis and Git. Each track has six daily exercises. | Check progress by track, allow practice outside normal hours and approve or return a submitted progress report. |
+| Review | Read feedback and submit revised work. | Approve, return, review alerts, reset a task, search the archive and export JSON. |
 
-### ⌨️ Module 1: Keyboard Ninja
-* **Zero Arbitrary Time Limits**: No countdown timers or sudden cut-offs. The candidate has the freedom to type as much or as long as necessary.
-* **Starts at `00:00`**: The stopwatch begins counting up only on the first physical keystroke (`● RECORDING ACTIVE WRITING TIME`).
-* **Strict Anti-Idling Grace Detector**: If the candidate stops typing for more than **3.5 seconds**, the stopwatch instantly pauses (`❚❚ PAUSED`). Idle minutes cannot be accumulated.
-* **Supervisor Word Target Sync**: Live progress counter tracks typed words directly against the supervisor's active requirement.
-* **Anti-Paste & Injection Shield**: `Ctrl+V` and right-click paste events are intercepted and rejected.
+The quiz is graded on the server. Practice sessions do not update assessment scores or earn XP. Typing activity, focus changes, OCR and file metadata provide context for human review. They cannot establish who completed an exercise or whether a person cheated. The OCR engine uses bundled English data and may struggle with handwriting. A duplicate flag means the same file bytes appeared in the candidate's previous uploads.
 
-### 🦉 Module 2: English Assessment (Duolingo screenshot upload)
-* Candidates complete daily language assessment tasks on platforms like Duolingo.
-* They capture screenshots of their progress or lesson completion.
-* Upload these screenshots directly via the portal for supervisor review.
+Camera sharing starts only when the candidate selects **Share camera** in a quiz. The supervisor can then choose **Watch live** in Module 2. Audio is disabled. Video uses WebRTC with temporary signaling and lower-resolution JPEG snapshots if an answered peer connection fails to establish. Stop sharing or exit the quiz to release the camera. On other devices, use HTTPS. Different networks and restrictive firewalls require separate connectivity checks.
 
-### ✍️ Module 3: Handwritten Paper Upload (Gemini AI generated topics)
-* **Fully Automated Daily Gemini AI Topic**: Synthesized every morning by Google Gemini AI.
-* **Guaranteed Non-Repeating Anti-Repetition Memory**: Prevents repeating questions across consecutive sessions.
-* **Physical Notebook Format**: Formatted in simple, accessible English designed for copying by hand onto a physical paper notebook sheet.
-* **Physical Camera EXIF Audit & Duplicate Rejection**: Extracts device sensor tags and `DateTimeOriginal` to guarantee photos were taken today during the active session. Evaluates cryptographic hashes to reject duplicate photo submissions.
+## Standard setup
 
-### 💻 Module 4: Developer & OS Survival (30-Day Multi-Track Curriculum)
-* Features a massive newly integrated multi-day progressive curriculum across 5 distinct tracks.
-* **Track 1 (Keyboard Ninja / Shortcut Lab)**: Browser-safe keyboard shortcut mastery with simulated UI feedback.
-* **Track 2 (Terminal Rookie)**: 6 days of progressive terminal challenges, from File System Basics to Advanced grep and pipes.
-* **Track 3 (File Architect)**: Forensic file inspection, quarantine protocols, and zip extraction.
-* **Track 4 (Crash Doctor)**: Task Manager simulation for identifying and halting rogue, hung, or malicious system processes.
-* **Track 5 (Git Factory)**: Progressive conveyor-belt style training for standard git branch/commit/push workflows.
-* **Progression System**: Each track features 6 days of content gated by real-world calendar days and strict session locks.
+Use a separate MongoDB database. Configure `backend/.env` with `MONGO_URI`, a randomly generated `JWT_SECRET` of at least 32 characters, `PORT` (default 5001) and `CLIENT_URL` (default http://localhost:5173). Keep secrets out of source control.
 
----
+For a new installation provide `SUPERVISOR_EMAIL` and `SUPERVISOR_PASSWORD` temporarily to the backend bootstrap command. The password must be at least 12 characters and at most 72 bytes. Bootstrap refuses to add a second initial supervisor.
 
-## 🛡️ Admin Console (Approval workflow, Dashboards)
-
-The admin interface provides dedicated module control centers and dashboards:
-
-* **Executive Intelligence Board**: High-level overview of daily compliance.
-* **Submissions Audit Center & Approvals**: Review submissions for Module 2 and Module 3, with 1-click approvals or rejections.
-* **`/admin/module-1`**: Inspect live keystroke cadence and view candidate typing duration.
-* **`/admin/module-2`**: Review English assessment screenshot uploads.
-* **`/admin/module-3`**: Review handwritten paper uploads and update the Gemini API Key.
-* **`/admin/module-4`**: Verify candidate Developer & OS Survival progress.
-
----
-
-## 🚀 Running Locally
-
-### Prerequisites
-* **Node.js**: v18.0.0 or higher
-* **MongoDB**: MongoDB Atlas connection string or local MongoDB on port 27017
-* **Google Gemini API Key**: *(Optional but recommended for AI topics)*
-
-### 1. Configure Environment
-Create `backend/.env` (copy from `backend/.env.example`):
-```env
-PORT=5001
-NODE_ENV=development
-MONGO_URI=mongodb+srv://<username>:<password>@cluster0.t9zyrqz.mongodb.net/brother_compliance?retryWrites=true&w=majority
-JWT_SECRET=<your_secure_random_jwt_secret>
-CLIENT_URL=http://localhost:5173
-GEMINI_API_KEY=your_gemini_api_key_here
+```powershell
+Set-Location backend
+npm.cmd run bootstrap
+npm.cmd run dev
 ```
 
-### 2. Install & Start Development Servers
-```bash
-# Terminal 1 - Backend (port 5001):
-cd backend
-npm install
-npm run dev
+In another terminal from the RBC folder run `npm.cmd run dev:frontend`. If the API address changes, set `PROCTOR_API_ORIGIN` for Vite. Use the supervisor account menu to create candidate accounts.
 
-# Terminal 2 - Frontend (port 5173):
-cd frontend
-npm install
-npm run dev
+## Supervisor integrations
+
+Select a candidate and open **Integrations** (`/admin/integrations`). Standard mode reads these optional settings from `backend/.env` or the server environment. On Render, use the service dashboard. Local review ignores provider credentials.
+
+- **Gemini** uses `GEMINI_API_KEY` and optionally `GEMINI_MODEL` (default `gemini-flash-lite-latest`). Check generation, prepare six questions, view the writing topic or try a troubleshooting scenario.
+- **Telegram** uses `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. **Check Telegram** verifies the bot and chat without sending. Review the four-module preview before confirming a send or enabling daily delivery. A manual send uses that candidate’s delivery for the day in that chat.
+- **Scheduling** supports one candidate at a time. `DIGEST_CANDIDATE_ID` and `DIGEST_TIME` (24-hour server time, default `21:00`) set the initial schedule. A saved schedule takes precedence. Pause it before switching candidates. Temporary credentials and their schedule expire on restart.
+
+## Container setup
+
+Compose waits for MongoDB to pass a `mongosh` ping healthcheck before starting the app.
+
+Docker Compose reads `JWT_SECRET` from the environment and requires a value. Supply the same secret when restarting the application. Set `CLIENT_URL` to the public HTTPS origin behind a reverse proxy. For local testing with Docker, the default is http://localhost:5001. The Compose MongoDB volume persists between restarts. The bootstrap command runs inside the application container using the temporary supervisor credentials.
+
+```powershell
+docker compose up --build -d
+docker compose exec -e SUPERVISOR_EMAIL -e SUPERVISOR_PASSWORD app node backend/src/bootstrap.js
 ```
 
----
+## Checks
 
-## 📜 License & Acknowledgments
+Run `npm.cmd test` and `npm.cmd run build --prefix frontend` from the RBC folder. Start `npm.cmd run review` in one terminal and run `npm.cmd run test:review` in another. Chrome uses desktop and touch-enabled mobile viewports, generated media and disposable sample records. Stop review with Ctrl+C.
+
+Run `npm.cmd run test:providers` separately. It starts and stops its own isolated environment and simulates Gemini and Telegram. The regular review suite skips this workflow once per viewport.
+
+On 2026-12-26, the review suite passed all 12 core scenarios in 1.4 minutes with 2 expected provider skips and 0 failures. The previous baseline passed 8 unit tests, the frontend build and both simulated provider scenarios. See the [verification report](audit_report.md).
+
+Active quiz sessions and live rooms are held in the API process. Start with a single API instance. Restarting it ends active sessions. Saved submissions, progress, approvals and archives remain in MongoDB in standard mode.
+
+## Acknowledgments
 
 * Built with [React](https://react.dev/), [Vite](https://vitejs.dev/), [Tailwind CSS](https://tailwindcss.com/), [Express](https://expressjs.com/), [MongoDB](https://www.mongodb.com/), and [Google Gemini AI](https://aistudio.google.com/).
-* Engineered for high-integrity academic discipline, authentic skill verification, and remote proctoring.

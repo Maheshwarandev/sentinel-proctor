@@ -1,0 +1,14 @@
+.git
+.agents
+**/node_modules
+**/dist
+**/build
+**/.env
+**/.env.*
+**/*.log
+**/test-results
+**/playwright-report
+backend/review.cjs
+frontend/e2e
+frontend/test
+backend/test

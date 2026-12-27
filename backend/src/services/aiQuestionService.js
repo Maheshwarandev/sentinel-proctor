@@ -1,27 +1,11 @@
-/**
- * AI Question Service - Live Google Gemini AI Question Generator
- * 
- * Guarantees:
- * - 100% DYNAMIC AI Generation via Google Gemini API.
- * - ZERO static question bank or hardcoded seed lists.
- * - Exactly requested count (e.g. 50 questions) delivered every time.
- * - 100% unique questions per session (zero internal repeats).
- * - Zero overlap across consecutive sessions (every 50 questions differ completely).
- * - Dynamic topic seed rotation to ensure infinite variety from Gemini AI.
- * - Continuous background prefetching for 0-latency instant delivery.
- * - Options dynamically shuffled so correct answer is randomly distributed across 0, 1, 2, 3.
- */
-
+// Assessment questions come from validated Gemini responses, saved items and local exercises.
 import { Question } from '../models/Question.js';
 import { getIsConnected } from '../config/db.js';
-import { ENV } from '../config/env.js';
-import { getEffectiveGeminiKey } from './dailyWritingTopicService.js';
+import {randomUUID} from 'node:crypto';
+import {geminiJSON} from './geminiClient.js';
 
-// In-memory queue of AI-generated questions ready for instant zero-latency delivery
 let aiPrefetchedQueue = [];
-let isPrefetching = false;
 
-// FIFO Sliding window of recently served question text keys (prevents repeating across consecutive tests)
 const MAX_RECENTLY_SERVED = 500;
 const recentlyServedTexts = new Set();
 const recentlyServedOrder = [];
@@ -88,61 +72,6 @@ export function randomizeOptionPlacement(question) {
   };
 }
 
-/**
- * Call Google Gemini API with fallback models
- */
-async function callSingleGemini(prompt, maxTokens = 4096, timeoutMs = 30000) {
-  const apiKey = getEffectiveGeminiKey();
-  if (!apiKey || apiKey.trim() === '' || apiKey.includes('YOUR_GEMINI_API_KEY')) return null;
-
-  // Active high-quota Gemini models: gemini-2.0-flash and gemini-1.5-flash are primary
-  const models = [
-    'gemini-2.0-flash',
-    'gemini-1.5-flash',
-    'gemini-2.0-flash-lite',
-    'gemini-flash-lite-latest',
-    'gemini-2.5-flash'
-  ];
-
-  for (const model of models) {
-    try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(timeoutMs),
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.9,
-            responseMimeType: 'application/json',
-            maxOutputTokens: maxTokens
-          }
-        })
-      });
-
-      if (!response.ok) {
-        continue;
-      }
-
-      const data = await response.json();
-      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!rawText) continue;
-
-      const cleanJson = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
-      const parsed = JSON.parse(cleanJson);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
-      }
-    } catch (e) {
-      // try next model
-    }
-  }
-
-  return null;
-}
-
-// Diverse rotating topic clusters for infinite question variety
 const ENGLISH_TOPIC_POOLS = [
   "digital computer navigation, keyboard shortcuts, mouse navigation, desktop workspace, monitors, audio devices",
   "web browsing, bookmarks, hyperlinks, download vs upload, browser tabs, search engine queries, Wi-Fi connections",
@@ -163,144 +92,51 @@ const CODING_TOPIC_POOLS = [
   "developer workflow, terminal commands, Git commits, code repositories, bugs, debugging, syntax errors, console.log"
 ];
 
-/**
- * Parallel Staged Gemini AI Generator
- * Generates equal distribution of English and Coding questions using dynamic seed rotation.
- */
-export async function generateGeminiQuestions(count = 50) {
-  try {
-    // For count = 50, half = 25 English + 25 Coding = 50 questions
-    const half = Math.max(5, Math.min(30, Math.ceil(count / 2)));
-    
-    // Pick random rotating topic seeds to ensure Gemini NEVER repeats prompts
-    const englishSeed = ENGLISH_TOPIC_POOLS[Math.floor(Math.random() * ENGLISH_TOPIC_POOLS.length)];
-    const codingSeed = CODING_TOPIC_POOLS[Math.floor(Math.random() * CODING_TOPIC_POOLS.length)];
-    const sessionNonce = `${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-
-    const promptEasy = `You are an English language and computer literacy instructor.
-Generate exactly ${half} UNIQUE fill-in-the-blank questions for a beginner student.
-Focus specifically on these topics: ${englishSeed}.
-Seed nonce: ${sessionNonce}.
-
-Strict Requirements:
-1. Short, clear fill-in-the-blank sentence with "_____" (5 underscores).
-2. Exactly 4 distinct options per question.
-3. Randomize the position of the correct answer (correctAnswerIndex: 0, 1, 2, or 3).
-4. MANDATORY "category" KEY: You must assign a specific category to every question. For English/literacy, choose the most accurate tag from: "EN-Grammar", "EN-Vocabulary", "EN-Workplace", "CS-Fundamentals".
-5. Return ONLY a valid JSON array of ${half} objects:
-[
-  {
-    "text": "To send a copy of a file to another computer over the internet, you _____ it.",
-    "options": ["delete", "upload", "format", "restart"],
-    "correctAnswerIndex": 1,
-    "category": "CS-Fundamentals",
-    "difficulty": "beginner",
-    "explanation": "Uploading transfers files to the internet."
+export async function generateGeminiQuestions(count=6,{strict=false}={}){
+  const n=Math.max(1,Math.min(20,count));
+  const pick=pool=>pool[Math.floor(Math.random()*pool.length)];
+  const prompt=[
+    'Generate exactly '+n+' unique multiple choice questions as a JSON array.',
+    'Create a balanced beginner-level mix of workplace English and software basics.',
+    'English theme: '+pick(ENGLISH_TOPIC_POOLS)+'. Coding theme: '+pick(CODING_TOPIC_POOLS)+'.',
+    'Use four different short options and exactly one correct answer per question.',
+    'Return text, options, zero-based correctAnswerIndex (0 to 3), category and a one-sentence explanation.',
+    'Use a concise topic label such as EN-Grammar or JS-Arrays. Keep questions self-contained.',
+    'Variation '+randomUUID()
+  ].join('\n');
+  const result=await geminiJSON('quiz',prompt,Math.max(2048,350*n),{strict});
+  if(!result)return [];
+  const unique=new Map();
+  for(const item of result.parsed){
+    const text=normalizeQuestionText(item.text);
+    if(text.length<5||unique.has(text))continue;
+    unique.set(text,{id:randomUUID(),text:item.text.trim(),options:item.options.map(v=>v.trim()),
+      correctAnswerIndex:item.correctAnswerIndex,category:item.category.trim(),difficulty:'beginner',
+      explanation:item.explanation.trim(),source:'gemini-ai'});
+    if(unique.size>=n)break;
   }
-]`;
-
-    const promptCoding = `You are a beginner computer programming tutor.
-Generate exactly ${half} UNIQUE fill-in-the-blank questions for a student starting to learn code.
-Focus specifically on these topics: ${codingSeed}.
-Seed nonce: ${sessionNonce}.
-
-Strict Requirements:
-1. Short, simple sentence explaining a coding concept with "_____" (5 underscores).
-2. Exactly 4 distinct options per question.
-3. Randomize the position of the correct answer (correctAnswerIndex: 0, 1, 2, or 3).
-4. MANDATORY "category" KEY: You must assign a specific technical category to every question. For coding, choose the most accurate tag from: "JS-Loops", "JS-Variables", "JS-Functions", "CS-Fundamentals", "Web-Basics", "Git-Workflow".
-5. Return ONLY a valid JSON array of ${half} objects:
-[
-  {
-    "text": "In programming, a _____ stores a value that can be used later.",
-    "options": ["cable", "variable", "pixel", "monitor"],
-    "correctAnswerIndex": 1,
-    "category": "JS-Variables",
-    "difficulty": "beginner",
-    "explanation": "Variables are used to store data in code."
-  }
-]`;
-
-    const [easyItems, codingItems] = await Promise.all([
-      callSingleGemini(promptEasy, 4000, 35000),
-      callSingleGemini(promptCoding, 4000, 35000)
-    ]);
-
-    const combinedItems = [
-      ...(Array.isArray(easyItems) ? easyItems : []),
-      ...(Array.isArray(codingItems) ? codingItems : [])
-    ];
-
-    if (combinedItems.length === 0) {
-      return null;
-    }
-
-    const timestamp = Date.now();
-    return combinedItems.map((q, idx) => randomizeOptionPlacement({
-      id: `ai-gemini-${timestamp}-${idx}`,
-      text: q.text,
-      options: q.options,
-      correctAnswerIndex: typeof q.correctAnswerIndex === 'number' ? q.correctAnswerIndex : 0,
-      category: q.category || (idx % 2 === 0 ? 'EN-Grammar' : 'CS-Fundamentals'),
-      difficulty: 'beginner',
-      explanation: q.explanation || 'Created dynamically by Google Gemini AI.',
-      source: 'gemini-ai'
-    }));
-  } catch (err) {
-    console.warn('[Gemini AI Parallel Generator Notice]:', err.message);
-    return null;
-  }
+  return [...unique.values()];
 }
 
-/**
- * Background pre-fetch worker: keeps rolling queue filled with fresh AI questions
- */
-export async function triggerBackgroundPrefetch() {
-  if (isPrefetching) return;
-  const apiKey = getEffectiveGeminiKey();
-  if (!apiKey || apiKey.trim() === '' || apiKey.includes('YOUR_GEMINI_API_KEY')) return;
-
-  // Clean stale or recently served items from queue
-  aiPrefetchedQueue = aiPrefetchedQueue.filter(q => !isRecentlyServed(q.text));
-
-  // If we already have 60+ fresh unseen questions, no need to prefetch
-  if (aiPrefetchedQueue.length >= 60) return;
-
-  isPrefetching = true;
-  try {
-    const freshBatch = await generateGeminiQuestions(30);
-    if (freshBatch && freshBatch.length > 0) {
-      const existingTexts = new Set(aiPrefetchedQueue.map(q => normalizeQuestionText(q.text)));
-      const uniqueNew = [];
-
-      for (const q of freshBatch) {
-        const norm = normalizeQuestionText(q.text);
-        if (norm && !existingTexts.has(norm) && !isRecentlyServed(norm)) {
-          existingTexts.add(norm);
-          uniqueNew.push(q);
-        }
-      }
-      
-      aiPrefetchedQueue.push(...uniqueNew);
-      console.log(`[AI Prefetch Worker] Synthesized ${uniqueNew.length} fresh unseen questions. Queue depth: ${aiPrefetchedQueue.length}`);
-      if (getIsConnected()) saveToDatabaseAsync(uniqueNew);
-    }
-  } catch (err) {
-    console.warn('[AI Prefetch Worker Notice]:', err.message);
-  } finally {
-    isPrefetching = false;
-  }
+async function saveQuestions(items){
+  if(!items.length||!getIsConnected())return;
+  try{
+    await Question.bulkWrite(items.map(({id,...item})=>({updateOne:{
+      filter:{text:item.text,source:'gemini-ai'},update:{$setOnInsert:{...item,formatVersion:2}},upsert:true
+    }})),{ordered:false});
+  }catch{console.warn('[Question bank] Could not persist generated questions.');}
 }
 
-// Initial prefetch on startup
-setTimeout(() => {
-  triggerBackgroundPrefetch();
-}, 2000);
+export async function prepareGeminiBatch(count){
+  const items=await generateGeminiQuestions(count,{strict:true});
+  const seen=new Set(aiPrefetchedQueue.map(q=>normalizeQuestionText(q.text)));
+  const fresh=items.filter(q=>!seen.has(normalizeQuestionText(q.text))&&!isRecentlyServed(q.text));
+  if(!fresh.length)throw Object.assign(new Error('No new questions were returned.'),{code:'NO_NEW_QUESTIONS'});
+  aiPrefetchedQueue=[...fresh,...aiPrefetchedQueue].slice(0,100);
+  await saveQuestions(fresh);
+  return fresh.length;
+}
 
-/**
- * Emergency algorithmic generator (Rich library of 80+ unique templates across English and Coding)
- * Used ONLY as a fail-safe if internet is completely disconnected and Gemini is unreachable.
- */
 function generateRichEmergencyQuestions() {
   const templates = [
     // -------------------------------------------------------------
@@ -525,190 +361,69 @@ function generateRichEmergencyQuestions() {
     imageUrl: t.imageUrl || null,
     codeSnippet: t.codeSnippet || null,
     isFluency: Boolean(t.isFluency),
-    source: "gemini-ai"
+    source: "local-bank"
   }));
 }
 
-/**
- * Main Question Dealer
- * 
- * Guarantees:
- * - Returns EXACTLY requestedCount questions (e.g. 50).
- * - All questions in the session are 100% unique (0 internal duplicates).
- * - ZERO overlap across consecutive sessions (every 50 questions differ from previous tests).
- * - 0-latency delivery via pre-fetched Gemini questions.
- */
-export async function getOrGenerateBatch(requestedCount = 50) {
-  const count = Math.max(3, Math.min(100, parseInt(requestedCount, 10) || 50));
-  const selected = [];
-  const sessionSeen = new Set();
-
-  // Helper to add question while guaranteeing NO session duplicates and NO recent session repeats
-  function tryAdd(candidate) {
-    if (!candidate || !candidate.text || !Array.isArray(candidate.options) || candidate.options.length !== 4) {
-      return false;
-    }
-    const norm = normalizeQuestionText(candidate.text);
-    if (!norm || norm.length < 5) return false;
-    
-    // Check if already in current session or served in a recent test
-    if (sessionSeen.has(norm) || isRecentlyServed(norm)) {
-      return false;
-    }
-
-    sessionSeen.add(norm);
-    selected.push(randomizeOptionPlacement(candidate));
-    return true;
+// Keep a full session available during a provider outage, even at the maximum limit.
+function extraPractice(){
+  const items=[];
+  const verbs=[['send','sent'],['write','wrote'],['read','read'],['leave','left'],['meet','met'],
+    ['begin','began'],['find','found'],['run','ran'],['build','built'],['choose','chose'],
+    ['show','showed'],['buy','bought'],['give','gave'],['make','made'],['plan','planned'],
+    ['save','saved'],['open','opened'],['close','closed'],['review','reviewed'],['fix','fixed']];
+  for(const [verb,past] of verbs){
+    const third=verb.endsWith('s')?verb+'es':verb+'s';
+    const ing=verb==='run'?'running':verb==='plan'?'planning':verb==='begin'?'beginning':verb.replace(/e$/,'')+'ing';
+    const alternatives=[verb===past?'reads':verb,third===past||past===verb?'readed':third,ing];
+    items.push({text:'Which form of “'+verb+'” is the simple past tense?',options:[past,...alternatives],correctAnswerIndex:0,
+      category:'EN-Grammar',explanation:'The simple past form of “'+verb+'” is “'+past+'”.'});
   }
-
-  // -------------------------------------------------------------
-  // PHASE 1: Take all valid unseen questions from AI prefetch queue
-  // -------------------------------------------------------------
-  const remainingInQueue = [];
-  while (aiPrefetchedQueue.length > 0) {
-    const item = aiPrefetchedQueue.shift();
-    if (selected.length < count) {
-      if (!tryAdd(item)) {
-        // Discard item if it was already served or duplicate
-      }
-    } else {
-      remainingInQueue.push(item);
-    }
+  for(let i=0;i<90;i++){
+    const a=i+3,b=2+i%7;
+    const operators=['+','*','-','%','**'];
+    const op=operators[i%operators.length];
+    const left=op==='**'?a%14+2:a;
+    const right=op==='**'?2+Math.floor(i/70):b;
+    const answer=op==='+'?left+right:op==='*'?left*right:op==='-'?left-right:op==='%'?left%right:left**right;
+    const expression=left+' '+op+' '+right;
+    items.push({text:'What does the JavaScript expression '+expression+' evaluate to?',
+      options:[answer,answer+1,answer+2,answer+3].map(String),correctAnswerIndex:0,category:'JS-Operators',
+      explanation:expression+' evaluates to '+answer+'.'});
   }
-  aiPrefetchedQueue = remainingInQueue;
-
-  if (selected.length === count) {
-    console.log(`[Brother Quiz Bank] Served ${count} unique questions directly from live Gemini AI queue.`);
-    selected.forEach(q => markAsRecentlyServed(q.text));
-    setTimeout(() => triggerBackgroundPrefetch(), 500);
-    return {
-      questions: selected,
-      source: 'gemini-ai',
-      timestamp: Date.now()
-    };
-  }
-
-  // -------------------------------------------------------------
-  // PHASE 2: Generate live on-demand with Google Gemini API
-  // -------------------------------------------------------------
-  let attempts = 0;
-  while (selected.length < count && attempts < 2) {
-    attempts++;
-    const needed = count - selected.length;
-    console.log(`[Brother Quiz Bank] Need ${needed} more unique questions. Calling Gemini AI (attempt ${attempts})...`);
-    
-    const liveBatch = await generateGeminiQuestions(Math.max(needed, 20));
-    if (Array.isArray(liveBatch) && liveBatch.length > 0) {
-      for (const item of liveBatch) {
-        if (selected.length < count) {
-          tryAdd(item);
-        } else {
-          // Stash extra unseen questions into prefetch queue for next test
-          const norm = normalizeQuestionText(item.text);
-          if (norm && !isRecentlyServed(norm)) {
-            aiPrefetchedQueue.push(item);
-          }
-        }
-      }
-    }
-  }
-
-  // -------------------------------------------------------------
-  // PHASE 3: Check MongoDB for previously saved Gemini questions
-  // -------------------------------------------------------------
-  if (selected.length < count && getIsConnected()) {
-    try {
-      const needed = count - selected.length;
-      const dbQuestions = await Question.aggregate([{ $sample: { size: needed * 3 } }]);
-      if (Array.isArray(dbQuestions)) {
-        for (const q of dbQuestions) {
-          if (selected.length >= count) break;
-          tryAdd({
-            id: q._id.toString(),
-            text: q.text,
-            options: q.options,
-            correctAnswerIndex: q.correctAnswerIndex,
-            category: q.category,
-            difficulty: q.difficulty,
-            explanation: q.explanation,
-            source: 'gemini-ai'
-          });
-        }
-      }
-    } catch (e) {}
-  }
-
-  // -------------------------------------------------------------
-  // PHASE 4: Emergency Algorithmic Fallback (Only if offline)
-  // -------------------------------------------------------------
-  if (selected.length < count) {
-    console.warn(`[Brother Quiz Bank] Using emergency dynamic library to fill remaining ${count - selected.length} slots.`);
-    const emergencyList = shuffleArray(generateRichEmergencyQuestions());
-    for (const q of emergencyList) {
-      if (selected.length >= count) break;
-      tryAdd(q);
-    }
-  }
-
-  // -------------------------------------------------------------
-  // GUARANTEE 3 PILLARS: Ensure Fluency, Coding, and Grammar are all represented (Hardware is in Module 4)
-  // -------------------------------------------------------------
-  const hasFluency = selected.some(q => q.category === 'Fluency' || q.isFluency);
-  const hasCoding = selected.some(q => q.category === 'Coding');
-
-  if (!hasFluency || !hasCoding) {
-    const emergencyList = generateRichEmergencyQuestions();
-    const fluencyItems = emergencyList.filter(q => q.category === 'Fluency');
-    const codingItems = emergencyList.filter(q => q.category === 'Coding');
-
-    if (!hasFluency && fluencyItems.length > 0) {
-      selected.unshift(...fluencyItems.slice(0, 2));
-    }
-    if (!hasCoding && codingItems.length > 0) {
-      selected.splice(2, 0, ...codingItems.slice(0, 2));
-    }
-  }
-
-  // Cap to requested count if expanded
-  const finalBatch = selected.slice(0, count);
-
-  // -------------------------------------------------------------
-  // PHASE 5: Mark all selected questions as served and persist
-  // -------------------------------------------------------------
-  finalBatch.forEach(q => markAsRecentlyServed(q.text));
-  
-  if (getIsConnected()) {
-    saveToDatabaseAsync(finalBatch);
-  }
-
-  // Trigger background prefetch so the NEXT test is pre-loaded and ready
-  setTimeout(() => triggerBackgroundPrefetch(), 1000);
-
-  return {
-    questions: finalBatch,
-    source: 'gemini-ai',
-    timestamp: Date.now()
-  };
+  return items.map(q=>({...q,source:'local-bank',difficulty:'beginner',id:randomUUID()}));
 }
 
-/**
- * Non-blocking MongoDB persistence for questions
- */
-async function saveToDatabaseAsync(questionList) {
-  try {
-    for (const q of questionList) {
-      const exists = await Question.exists({ text: q.text });
-      if (!exists) {
-        await Question.create({
-          text: q.text,
-          options: q.options,
-          correctAnswerIndex: q.correctAnswerIndex,
-          category: q.category || 'Beginner English',
-          difficulty: q.difficulty || 'beginner',
-          explanation: q.explanation || '',
-          source: q.source || 'gemini-ai'
-        });
-      }
-    }
-  } catch (err) {}
+export async function getOrGenerateBatch(requestedCount=50){
+  const count=Math.max(3,Math.min(100,parseInt(requestedCount,10)||50));
+  const selected=[],seen=new Set();
+  const add=(q,reuse=false)=>{
+    const text=normalizeQuestionText(q?.text);
+    if(selected.length>=count||!text||seen.has(text)||(!reuse&&isRecentlyServed(text)))return;
+    if(!Array.isArray(q.options)||q.options.length!==4||!Number.isInteger(q.correctAnswerIndex)||
+      q.correctAnswerIndex<0||q.correctAnswerIndex>3)return;
+    seen.add(text);
+    selected.push(randomizeOptionPlacement({...q,id:randomUUID()}));
+  };
+  while(aiPrefetchedQueue.length && selected.length<count)add(aiPrefetchedQueue.shift());
+  if(selected.length<count && getIsConnected()){
+    try{
+      const saved=await Question.aggregate([{$match:{source:'gemini-ai',formatVersion:2}},{$sample:{size:count*2}}]);
+      for(const q of saved)add({...q,source:'saved-gemini'});
+    }catch{console.warn('[Question bank] Saved questions unavailable.');}
+  }
+  if(selected.length<count){
+    const generated=await generateGeminiQuestions(count-selected.length);
+    generated.forEach(q=>add(q));
+    await saveQuestions(generated);
+  }
+  if(selected.length<count){
+    const pool=[...shuffleArray(generateRichEmergencyQuestions()),...shuffleArray(extraPractice())];
+    pool.forEach(q=>add(q));
+    if(selected.length<count)pool.forEach(q=>add(q,true));
+  }
+  selected.forEach(q=>markAsRecentlyServed(q.text));
+  const sources=new Set(selected.map(q=>q.source));
+  const source=sources.size===1?selected[0].source:'mixed';
+  return {questions:shuffleArray(selected),source,timestamp:Date.now()};
 }

@@ -19,10 +19,8 @@ const questionSchema = new mongoose.Schema({
   },
   category: { 
     type: String, 
-    enum: [
-      'Grammar', 'Vocabulary', 'Idioms', 'Sentence Correction', 'Business English', 'Prepositions',
-      'Beginner English', 'Computer Basics', 'Coding Basics', 'Web Development', 'Tech Skills', 'General'
-    ],
+    maxlength: 100,
+    trim: true,
     default: 'Beginner English' 
   },
   difficulty: { 
@@ -34,6 +32,7 @@ const questionSchema = new mongoose.Schema({
     type: String, 
     default: '' 
   },
+  formatVersion: {type:Number,default:1},
   source: {
     type: String,
     default: 'gemini-ai'

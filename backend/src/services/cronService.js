@@ -1,281 +1,188 @@
 import cron from 'node-cron';
-import axios from 'axios';
-import { SessionLog } from '../models/SessionLog.js';
-import { Task } from '../models/Task.js';
-import { getGlobalSyncState } from '../controllers/syncController.js';
-import { getIsConnected } from '../config/db.js';
-import { ENV } from '../config/env.js';
+import {User} from '../models/User.js';
+import {ENV} from '../config/env.js';
+import {readAssessment} from '../controllers/syncController.js';
 
-/**
- * Aggregates today's compliance task metrics across MongoDB models (SessionLog, Task)
- * and active in-memory sync telemetry.
- */
-export const aggregateDailyCompliance = async () => {
-  const startOfDay = new Date();
-  startOfDay.setHours(0, 0, 0, 0);
+const clockZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+const dateKey=date=>new Intl.DateTimeFormat('sv-SE',{timeZone:clockZone}).format(date);
+const timeKey=date=>new Intl.DateTimeFormat('en-GB',{timeZone:clockZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(date);
+const validCandidate=id=>typeof id==='string' && /^[a-f0-9]{24}$/.test(id);
+const validTime=time=>typeof time==='string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+const candidate=async id=>validCandidate(id)?User.findOne({_id:id,role:{$in:['brother','worker','candidate']}}).select('name').lean():null;
+const deliveries=()=>User.db.collection('digest_deliveries');
+const preferences=()=>User.db.collection('digest_settings');
+const settingsKey={_id:'telegram'};
+let temporary=null;
+let lastCheck=null;
+let timer;
 
-  const endOfDay = new Date();
-  endOfDay.setHours(23, 59, 59, 999);
-
-  // 1. Query MongoDB SessionLog for submissions created today
-  let todaySessions = [];
-  if (getIsConnected()) {
-    try {
-      todaySessions = await SessionLog.find({
-        createdAt: { $gte: startOfDay, $lte: endOfDay }
-      }).sort({ createdAt: -1 }).lean();
-    } catch (err) {
-      console.warn('[CronService] Error querying SessionLog from MongoDB:', err.message);
+function credentials(){
+  return temporary || {token:ENV.TELEGRAM_BOT_TOKEN.trim(),chatId:ENV.TELEGRAM_CHAT_ID.trim()};
+}
+function validCredentials({token,chatId}){
+  return typeof token==='string' && /^\d+:[A-Za-z0-9_-]{15,160}$/.test(token) &&
+    typeof chatId==='string' && /^(?:-?[1-9]\d{0,19}|@[A-Za-z0-9_]{4,64})$/.test(chatId);
+}
+function failure(code,message,status=400){
+  return Object.assign(new Error(message),{code,status});
+}
+export function buildDigest(record,name,now=new Date()){
+  const day=dateKey(now);
+  const belongsHere=value=>value && Number.isFinite(Date.parse(value)) && dateKey(new Date(value))===day;
+  const events=[...(record?.tasks||[]),...(record?.archive||[])];
+  const labels={SUBMITTED:'Awaiting review',VERIFIED:'Approved',REDO:'Needs revision'};
+  const titles=['Typing','English','Handwriting','Developer skills'];
+  const lines=titles.map((title,index)=>{
+    const task=events.filter(t=>t.moduleId===index+1 && labels[t.status] && belongsHere(t.submittedAt))
+      .sort((a,b)=>Date.parse(b.submittedAt)-Date.parse(a.submittedAt))[0];
+    const parts=[title,task?labels[task.status]:'No submission today'];
+    if(task){
+      if(index===0 && Number.isFinite(task.telemetry?.wpm))parts.push(task.telemetry.wpm+' WPM');
+      if(index===1 && Number.isInteger(task.quizScore) && task.totalQuestions>0)
+        parts.push(task.quizScore+'/'+task.totalQuestions+' ('+Math.round(task.quizScore*100/task.totalQuestions)+'%)');
+      if(index===2 && task.images?.length)parts.push(task.images.length+' page(s)');
+      if(index===3 && Number.isInteger(task.tracksCleared))parts.push(task.tracksCleared+'/5 tracks');
+      if(index===3 && Number.isFinite(task.masteryPercent))parts.push(task.masteryPercent+'% progress');
     }
-  }
-
-  // 2. Query MongoDB Task model for active / today compliance task configurations
-  let dbTasks = [];
-  if (getIsConnected()) {
-    try {
-      dbTasks = await Task.find({
-        $or: [
-          { createdAt: { $gte: startOfDay, $lte: endOfDay } },
-          { status: 'active' }
-        ]
-      }).lean();
-    } catch (err) {
-      console.warn('[CronService] Error querying Task from MongoDB:', err.message);
-    }
-  }
-
-  // 3. Inspect live cross-device sync state for latest real-time status
-  const syncState = typeof getGlobalSyncState === 'function' ? getGlobalSyncState() : null;
-  const syncTasks = syncState?.tasks || [];
-
-  // -----------------------------------------------------------------
-  // MODULE 1: Active Keystroke Stopwatch (Terminal Text Verification)
-  // -----------------------------------------------------------------
-  const mod1Session = todaySessions.find(s => 
-    s.taskId === 'mod-1-keyboard' || 
-    s.taskTitle?.toLowerCase().includes('keyboard') || 
-    (s.keystrokeMetrics && s.keystrokeMetrics.wpm > 0)
-  );
-  const mod1Sync = syncTasks.find(t => t.id === 'mod-1-keyboard' || t.moduleId === 1);
-
-  let mod1Status = 'Pending';
-  let mod1Wpm = 'N/A';
-
-  if (mod1Session) {
-    mod1Status = mod1Session.verdict === 'VERIFIED' ? 'Completed (Verified)' : `Completed (${mod1Session.verdict || 'Submitted'})`;
-    mod1Wpm = `${mod1Session.keystrokeMetrics?.wpm || 0} WPM`;
-  } else if (mod1Sync && (mod1Sync.status === 'SUBMITTED' || mod1Sync.status === 'VERIFIED' || mod1Sync.submissionText)) {
-    mod1Status = mod1Sync.status === 'VERIFIED' ? 'Completed (Verified)' : 'Completed (Submitted)';
-    const wpm = mod1Sync.telemetry?.wpm || mod1Sync.wpm || 65;
-    mod1Wpm = `${wpm} WPM`;
-  }
-
-  // -----------------------------------------------------------------
-  // MODULE 2: English Assessment (AI-Powered Quiz / Duolingo)
-  // -----------------------------------------------------------------
-  const mod2Session = todaySessions.find(s => 
-    s.taskId === 'mod-2-duolingo' || 
-    s.taskTitle?.toLowerCase().includes('english') || 
-    s.taskTitle?.toLowerCase().includes('quiz')
-  );
-  const mod2Sync = syncTasks.find(t => t.id === 'mod-2-duolingo' || t.moduleId === 2);
-
-  let mod2Score = 'N/A';
-  let mod2Status = 'Pending';
-
-  if (mod2Sync && mod2Sync.quizScore !== undefined) {
-    const totalQ = mod2Sync.totalQuestions || 50;
-    const score = mod2Sync.quizScore;
-    const pct = mod2Sync.percentage ?? Math.round((score / totalQ) * 100);
-    mod2Score = `${score}/${totalQ} (${pct}%)`;
-    mod2Status = score >= Math.ceil(totalQ * 0.7) ? 'Passed ✅' : 'Review Required ⚠️';
-  } else if (mod2Sync && (mod2Sync.status === 'SUBMITTED' || mod2Sync.status === 'VERIFIED' || mod2Sync.image)) {
-    mod2Score = mod2Sync.ocrData?.streakDetected || 'Duolingo Streak Verified';
-    mod2Status = mod2Sync.status === 'VERIFIED' ? 'Verified ✅' : 'Submitted';
-  } else if (mod2Session) {
-    mod2Score = mod2Session.auditorNotes || 'Submitted & Graded';
-    mod2Status = mod2Session.verdict || 'Completed';
-  }
-
-  // -----------------------------------------------------------------
-  // MODULE 3: Handwritten Writing Practice (EXIF & Duplicate Hashing)
-  // -----------------------------------------------------------------
-  const mod3Session = todaySessions.find(s => 
-    s.taskId === 'mod-3-writing' || 
-    s.taskTitle?.toLowerCase().includes('writing') || 
-    (s.fileSubmissions && s.fileSubmissions.length > 0)
-  );
-  const mod3Sync = syncTasks.find(t => t.id === 'mod-3-writing' || t.moduleId === 3);
-
-  let mod3Status = 'Pending (Not uploaded)';
-  if (mod3Session && mod3Session.fileSubmissions?.length > 0) {
-    mod3Status = `Uploaded & EXIF Verified (${mod3Session.fileSubmissions.length} file(s))`;
-  } else if (mod3Sync && (mod3Sync.status === 'SUBMITTED' || mod3Sync.status === 'VERIFIED' || mod3Sync.image || (mod3Sync.images && mod3Sync.images.length > 0))) {
-    const count = mod3Sync.images?.length || 1;
-    mod3Status = `Uploaded & EXIF Verified (${count} page(s))`;
-  }
-
-  // -----------------------------------------------------------------
-  // SECURITY & TELEMETRY STRIKES AGGREGATION
-  // -----------------------------------------------------------------
-  const sessionStrikes = todaySessions.reduce((acc, s) => {
-    const pasteAttempts = s.keystrokeMetrics?.pasteAttempts || 0;
-    const excessiveTabSwitches = (s.telemetryEvents?.tabSwitches || 0) >= 3 ? 1 : 0;
-    const violationCount = Array.isArray(s.violations) ? s.violations.length : 0;
-    return acc + Math.max(violationCount, pasteAttempts + excessiveTabSwitches);
-  }, 0);
-
-  const liveStrikes = syncState?.strikes || 0;
-  const totalStrikes = Math.max(sessionStrikes, liveStrikes);
-
-  return {
-    date: startOfDay.toISOString().split('T')[0],
-    mod1: {
-      status: mod1Status,
-      wpm: mod1Wpm
-    },
-    mod2: {
-      score: mod2Score,
-      status: mod2Status
-    },
-    mod3: {
-      status: mod3Status
-    },
-    totalStrikes,
-    todaySessionsCount: todaySessions.length,
-    activeTasksCount: dbTasks.length
-  };
-};
-
-/**
- * Formats aggregated compliance data into a readable Telegram Markdown string.
- */
-export const formatDailyDigestMarkdown = (data) => {
-  const strikeEmoji = data.totalStrikes === 0 ? '🟢' : '🚨';
-  const strikeIndicator = data.totalStrikes === 0 
-    ? `${data.totalStrikes} (All Clean — 100% Integrity)` 
-    : `${data.totalStrikes} (Security Breach Detected)`;
-
-  return [
-    `*🛡️ BROTHER COMPLIANCE SAAS — DAILY DIGEST*`,
-    `*📅 Date:* \`${data.date}\``,
-    `*⏰ Time:* \`21:00 Daily Telemetry Dispatch\``,
-    ``,
-    `*━━━━━━━━━━━━━━━━━━━━━━━━━━━━━*`,
-    `*📋 TODAY'S COMPLIANCE PROGRESS:*`,
-    ``,
-    `*1️⃣ Module 1: Active Keystroke Stopwatch*`,
-    `• Completion Status: *${data.mod1.status}*`,
-    `• Speed: *${data.mod1.wpm}*`,
-    ``,
-    `*2️⃣ Module 2: AI English Assessment*`,
-    `• AI Quiz Score: *${data.mod2.score}*`,
-    `• Evaluation: *${data.mod2.status}*`,
-    ``,
-    `*3️⃣ Module 3: Handwritten Writing Practice*`,
-    `• Upload Status: *${data.mod3.status}*`,
-    ``,
-    `*━━━━━━━━━━━━━━━━━━━━━━━━━━━━━*`,
-    `*⚖️ FORENSIC SURVEILLANCE AUDIT:*`,
-    `• Total Security Strikes: *${strikeIndicator}* ${strikeEmoji}`,
-    `• Sentinel Gatekeepers: *EXIF, Anti-Paste & Telemetry Active*`,
-    ``,
-    `_Automated compliance monitoring log sealed into immutable audit trail._`
-  ].join('\n');
-};
-
-/**
- * Generates and sends the daily compliance digest to the configured Telegram bot.
- */
-export const sendDailyDigest = async () => {
-  const botToken = process.env.TELEGRAM_BOT_TOKEN || ENV.TELEGRAM_BOT_TOKEN;
-  const chatId = process.env.TELEGRAM_CHAT_ID || ENV.TELEGRAM_CHAT_ID;
-
-  console.log('[CronService] 📊 Aggregating compliance metrics for 21:00 Daily Digest...');
-  const metrics = await aggregateDailyCompliance();
-  const markdownText = formatDailyDigestMarkdown(metrics);
-
-  if (!botToken || !chatId) {
-    console.warn('[CronService] ⚠️ TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not found in environment. Skipping Telegram push.');
-    return {
-      success: false,
-      reason: 'TELEGRAM_CONFIG_MISSING',
-      metrics,
-      markdown: markdownText
-    };
-  }
-
-  const telegramUrl = `https://api.telegram.org/bot${botToken}/sendMessage`;
-
-  try {
-    const response = await axios.post(telegramUrl, {
-      chat_id: chatId,
-      text: markdownText,
-      parse_mode: 'Markdown'
-    });
-
-    console.log('[CronService] 🚀 Daily compliance digest sent to Telegram successfully.');
-    return {
-      success: true,
-      data: response.data
-    };
-  } catch (err) {
-    const errorDetails = err.response?.data?.description || err.message;
-    console.warn(`[CronService] Telegram Markdown delivery warning (${errorDetails}), attempting plain text fallback...`);
-
-    try {
-      // Fallback without parse_mode to guarantee delivery even if special characters are present
-      const fallbackResponse = await axios.post(telegramUrl, {
-        chat_id: chatId,
-        text: markdownText.replace(/[*`_]/g, '')
-      });
-
-      console.log('[CronService] 🚀 Daily compliance digest sent via plain text fallback.');
-      return {
-        success: true,
-        fallback: true,
-        data: fallbackResponse.data
-      };
-    } catch (fallbackErr) {
-      console.error('[CronService] ❌ Failed to dispatch Telegram daily digest:', fallbackErr.response?.data || fallbackErr.message);
-      return {
-        success: false,
-        error: fallbackErr.response?.data || fallbackErr.message
-      };
-    }
-  }
-};
-
-let dailyCronTask = null;
-
-/**
- * Initializes the autonomous cron job to run every day at 21:00 (9:00 PM).
- */
-export const initCronJobs = () => {
-  // Cron schedule: Run every day at 21:00 (9:00 PM)
-  // Field order: minute (0), hour (21), day of month (*), month (*), day of week (*)
-  const cronExpression = '0 21 * * *';
-
-  if (dailyCronTask) {
-    dailyCronTask.stop();
-  }
-
-  dailyCronTask = cron.schedule(cronExpression, async () => {
-    console.log(`[CronService] ⏰ 21:00 Daily Compliance Digest triggered at ${new Date().toISOString()}`);
-    try {
-      await sendDailyDigest();
-    } catch (err) {
-      console.error('[CronService] Error executing daily digest cron job:', err);
-    }
+    return parts.join(' · ');
   });
+  const alerts=record?.alarmHistory?.filter(a=>belongsHere(a.timestamp)).length||0;
+  const safeName=String(name).replace(/[\r\n\t]/g,' ').slice(0,80);
+  return {day,text:['Sentinel Proctor · '+day+' · '+clockZone,safeName,'',...lines,'','Alerts recorded today · '+alerts].join('\n')};
+}
 
-  console.log('[CronService] ⏱️ Autonomous Daily Digest Cron Job initialized: scheduled for 21:00 (9:00 PM) daily.');
-  return dailyCronTask;
-};
+export async function aggregateDailyCompliance(id=process.env.DIGEST_CANDIDATE_ID,now=new Date()){
+  const person=await candidate(id);
+  if(!person)throw failure('CANDIDATE','Select a valid candidate.');
+  return buildDigest(await readAssessment(id),person.name,now);
+}
 
-export default {
-  initCronJobs,
-  sendDailyDigest,
-  aggregateDailyCompliance,
-  formatDailyDigestMarkdown
-};
+async function telegram(method,body,config=credentials()){
+  if(!validCredentials(config))throw failure('MISSING','Configure a valid Telegram bot token and chat ID.');
+  let response,data;
+  try{
+    response=await fetch('https://api.telegram.org/bot'+config.token+'/'+method,{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
+      redirect:'error',signal:AbortSignal.timeout(10000)
+    });
+    data=await response.json();
+  }catch{
+    throw failure('UNCONFIRMED','Telegram did not confirm the request. Check the chat before retrying.',503);
+  }
+  if(!response.ok||data?.ok!==true){
+    const code=data?.error_code||response.status;
+    if(code===429)throw failure('LIMITED','Telegram rate limit reached. Try again later.',429);
+    if(code===401||code===404)throw failure('TOKEN','Telegram rejected the bot token.');
+    if(code===400||code===403)throw failure('CHAT','Check the chat ID and grant the bot access to the chat.');
+    throw failure('UNCONFIRMED','Telegram did not confirm delivery. Check the destination.',503);
+  }
+  return data.result;
+}
+
+async function schedule(){
+  if(temporary)return temporary.schedule;
+  const saved=await preferences().findOne(settingsKey);
+  if(saved)return saved;
+  const candidateId=process.env.DIGEST_CANDIDATE_ID||'';
+  const time=process.env.DIGEST_TIME||'21:00';
+  return {candidateId,time:validTime(time)?time:'21:00',enabled:validCandidate(candidateId)&&validTime(time)};
+}
+
+export async function verifyTelegram(id,input={}){
+  const replacing=Boolean(input.token||input.chatId);
+  if(replacing && process.env.RBC_REVIEW==='1')throw failure('REVIEW','Use the standard server to configure real credentials.');
+  if(replacing && (await schedule()).enabled)throw failure('ACTIVE','Pause the current schedule before changing its destination.');
+  const config=replacing?{token:input.token?.trim?.(),chatId:input.chatId?.trim?.()}:credentials();
+  try{
+    const bot=await telegram('getMe',{},config);
+    const chat=await telegram('getChat',{chat_id:config.chatId},config);
+    if(!bot?.is_bot||!chat?.id)throw failure('CHAT','Could not verify the selected Telegram chat.');
+    if(replacing)temporary={...config,schedule:{candidateId:id,enabled:false,time:'21:00'}};
+    lastCheck={ok:true,at:new Date().toISOString(),bot:bot.username || 'Telegram bot'};
+    return lastCheck;
+  }catch(error){
+    if(!replacing)lastCheck={ok:false,at:new Date().toISOString(),message:error.message};
+    throw error;
+  }
+}
+
+export async function updateSchedule(id,{enabled,time}){
+  if(!validTime(time)||typeof enabled!=='boolean')throw failure('SCHEDULE','Choose a daily time in HH:mm format.');
+  if(!await candidate(id))throw failure('CANDIDATE','Select a valid candidate.');
+  if(enabled && (!validCredentials(credentials())||!lastCheck?.ok))
+    throw failure('UNVERIFIED','Verify the bot and destination before enabling delivery.');
+  const current=await schedule();
+  if(current.enabled && current.candidateId!==id && await candidate(current.candidateId))
+    throw failure('OTHER_CANDIDATE','Turn off the existing schedule under its candidate first.',409);
+  const next={enabled,time,candidateId:id};
+  if(temporary)temporary.schedule=next;
+  else await preferences().updateOne(settingsKey,{$set:next},{upsert:true});
+  return next;
+}
+
+function receiptId(id,day,config){
+  return [id,day,config.chatId].join('/');
+}
+export async function telegramStatus(id){
+  const config=credentials();
+  const setting=await schedule();
+  const assigned=setting.candidateId===id;
+  const other=setting.enabled && !assigned?await candidate(setting.candidateId):null;
+  const entry=await deliveries().findOne({_id:receiptId(id,dateKey(new Date()),config)});
+  return {configured:validCredentials(config),lastCheck,temporary:Boolean(temporary),
+    assigned:!setting.candidateId||assigned,canSend:assigned||(!temporary&&!setting.enabled),
+    destination:config.chatId?'…'+config.chatId.slice(-4):null,timeZone:clockZone,
+    // Keep Pause available when a saved schedule has lost its credentials.
+    time:setting.time,enabled:Boolean(assigned&&setting.enabled),
+    scheduledFor:other?.name||null,
+    delivery:entry?{state:entry.state,at:entry.at}:null};
+}
+
+export async function sendDailyDigest({id,now=new Date(),manual=false,preview,verification}={}){
+  const setting=await schedule();
+  const config=credentials();
+  // Check the time and choose the recipient from the same schedule snapshot.
+  if(!manual && (!setting.enabled || setting.time!==timeKey(now)))return {success:false,reason:'NOT_DUE'};
+  if(!validCredentials(config))throw failure('MISSING','Configure Telegram first.');
+  if(manual && !lastCheck?.ok)throw failure('UNVERIFIED','Verify the bot first.');
+  if(!manual)id=setting.candidateId;
+  if(setting.candidateId && setting.candidateId!==id && (setting.enabled || temporary))
+    throw failure('OTHER_CANDIDATE','Choose the candidate assigned to this destination.',409);
+  const {day,text}=await aggregateDailyCompliance(id,now);
+  if(manual && (preview!==text || !verification || lastCheck?.at!==verification))
+    throw failure('PREVIEW','The digest changed. Refresh the preview before sending.',409);
+  const key={_id:receiptId(id,day,config)};
+  // A unique receipt protects both the scheduled and manual paths from double delivery.
+  try{
+    await deliveries().updateOne({...key,state:'failed'},{$set:{state:'sending',at:now}},{upsert:true});
+  }catch(error){
+    if(error.code===11000)throw failure('DUPLICATE','This digest was already sent or is awaiting confirmation.',409);
+    throw error;
+  }
+  try{
+    const sent=await telegram('sendMessage',{chat_id:config.chatId,text,link_preview_options:{is_disabled:true}},config);
+    if(!Number.isInteger(sent?.message_id))throw failure('UNCONFIRMED','Telegram did not confirm delivery.',503);
+    await deliveries().updateOne(key,{$set:{state:'sent',at:new Date(),messageId:sent.message_id}});
+    return {success:true};
+  }catch(error){
+    const failed=['LIMITED','TOKEN','CHAT'].includes(error.code);
+    await deliveries().updateOne(key,{$set:{state:failed?'failed':'unconfirmed',at:new Date()}});
+    throw error;
+  }
+}
+
+export async function runScheduledDigest(now=new Date()){
+  return sendDailyDigest({now});
+}
+export async function scheduleEnabled(){
+  const current=await schedule();
+  return Boolean(current.enabled && validCredentials(credentials()) && await candidate(current.candidateId));
+}
+export function initCronJobs(){
+  timer?.stop();
+  timer=cron.schedule('* * * * *',async()=>{
+    try{await runScheduledDigest();}
+    catch(error){if(error.code!=='DUPLICATE')console.warn('[Telegram] Daily digest unavailable.',error.status||503);}
+  },{timezone:clockZone,noOverlap:true});
+  return timer;
+}

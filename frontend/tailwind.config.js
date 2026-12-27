@@ -1,5 +1,9 @@
+// Preserve opacity modifiers on semantic utilities, including gradients.
+const color = name => `rgb(from var(--${name}) r g b / <alpha-value>)`;
+
 /** @type {import('tailwindcss').Config} */
 export default {
+  future: { hoverOnlyWhenSupported: true },
   content: [
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
@@ -7,57 +11,31 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Base surfaces
         surface: {
-          base: '#080C14',
-          raised: '#0F1623',
-          elevated: '#151E2D',
-            card: '#0a0f18',
-          border: '#243044',
+          base: color('page'), raised: color('surface'), card: color('surface'),
+          elevated: color('secondary'), inset: color('inset'), search: color('search'),
+          border: color('border'), strong: color('border-strong'),
         },
-        // Brand accents
-        accent: {
-          DEFAULT: '#22D3EE',
-          hover: '#06B6D4',
-          muted: 'rgba(34, 211, 238, 0.12)',
-          border: 'rgba(34, 211, 238, 0.3)',
-        },
-        ai: {
-          DEFAULT: '#8B5CF6',
-          muted: 'rgba(139, 92, 246, 0.12)',
-          border: 'rgba(139, 92, 246, 0.3)',
-        },
-        // Status colors
-        status: {
-          success: '#22C55E',
-          warning: '#F59E0B',
-          danger: '#EF4444',
-          info: '#3B82F6',
-        },
-        // Muted text colors
         content: {
-          primary: '#F8FAFC',
-          secondary: '#94A3B8',
-          muted: '#64748B',
+          primary: color('text'), secondary: color('secondary-text'),
+          muted: color('muted'), subtle: color('subtle'),
         },
-        // Legacy brother tokens (keep for backward compat)
-        brother: {
-          900: '#080C14',
-          800: '#0F1623',
-          700: '#151E2D',
-          600: '#243044',
-          accent: '#22D3EE',
-          danger: '#EF4444',
-          warning: '#F59E0B',
-          success: '#22C55E'
-        }
+        accent: {
+          DEFAULT: color('accent'), hover: color('accent-hover'), fill: color('accent-fill'),
+          muted: color('accent-soft'), border: color('accent-border'), on: color('on-accent'),
+        },
+        status: {
+          info: color('info'), review: color('review'), success: color('success-ink'),
+          warning: color('warning'), danger: color('danger'), active: color('active'),
+        },
       },
+      borderRadius: { DEFAULT: '6px', lg: '8px', control: '10px', xl: '12px', search: '14px', '2xl': '16px' },
       fontFamily: {
-        sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        sans: ['"Plus Jakarta Sans Variable"', '"Plus Jakarta Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
         mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace']
       },
       fontSize: {
-        'page': ['1.75rem', { lineHeight: '2.25rem', fontWeight: '700' }],
+        'page': ['24px', { lineHeight: '32px', fontWeight: '600' }],
         'section': ['1.125rem', { lineHeight: '1.75rem', fontWeight: '600' }],
         'card-title': ['0.9375rem', { lineHeight: '1.5rem', fontWeight: '600' }],
         'body': ['0.875rem', { lineHeight: '1.5rem', fontWeight: '400' }],
@@ -65,16 +43,16 @@ export default {
         'caption': ['0.75rem', { lineHeight: '1rem', fontWeight: '400' }],
       },
       spacing: {
-        'sidebar': '250px',
+        'sidebar': 'var(--sidebar-width)',
       },
       animation: {
         'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
       },
       boxShadow: {
-        'card': '0 1px 3px rgba(0,0,0,0.4), 0 1px 2px rgba(0,0,0,0.3)',
-        'card-hover': '0 4px 12px rgba(0,0,0,0.5)',
-        'accent': '0 0 20px rgba(34, 211, 238, 0.15)',
-        'danger': '0 0 20px rgba(239, 68, 68, 0.15)',
+        card: 'var(--shadow-card)',
+        'card-hover': 'var(--shadow-hover)',
+        accent: '0 0 0 3px var(--accent-soft)',
+        danger: '0 0 0 3px var(--danger-soft)',
       }
     },
   },

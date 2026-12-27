@@ -17,3 +17,8 @@ services:
         generateValue: true
       - key: GEMINI_API_KEY
         sync: false
+      # Optional Render dashboard settings for integrations
+      # GEMINI_MODEL defaults to gemini-flash-lite-latest.
+      # Telegram uses TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID.
+      # DIGEST_CANDIDATE_ID and DIGEST_TIME (HH:mm, default 21:00 server time)
+      # seed the schedule until the supervisor saves one.

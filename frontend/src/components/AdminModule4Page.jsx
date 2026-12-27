@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  CheckCircle2, 
-  Terminal, 
-  Activity, 
-  Folder, 
-  GitBranch, 
-  Check, 
-  XCircle, 
+import {
+  CheckCircle2,
+  Terminal,
+  Activity,
+  Folder,
+  GitBranch,
+  Check,
+  XCircle,
   RotateCcw,
   Keyboard,
   Cpu,
@@ -25,13 +25,12 @@ import {
 } from 'lucide-react';
 import { useForensics } from '../context/ForensicContext';
 import { PageHeader, StatCard, Card, CardHeader, CardBody, Badge, Button } from './ui';
-import { CyberNotificationPopup } from './CyberNotificationPopup';
-import { 
-  track1_days, 
-  track2_days, 
-  track3_days, 
-  track4_days, 
-  track5_days 
+import {
+  track1_days,
+  track2_days,
+  track3_days,
+  track4_days,
+  track5_days
 } from '../data/devSurvivalData';
 
 const TRACK_CONFIG = [
@@ -40,9 +39,9 @@ const TRACK_CONFIG = [
     name: 'Keyboard Ninja',
     icon: Keyboard,
     color: 'cyan',
-    accentText: 'text-cyan-400',
-    accentBg: 'bg-cyan-500/10',
-    accentBorder: 'border-cyan-500/30',
+    accentText: 'text-accent',
+    accentBg: 'bg-accent/10',
+    accentBorder: 'border-accent-border',
     days: track1_days,
     type: 'shortcuts',
     itemLabel: 'Shortcuts'
@@ -52,9 +51,9 @@ const TRACK_CONFIG = [
     name: 'Terminal Rookie',
     icon: Terminal,
     color: 'emerald',
-    accentText: 'text-emerald-400',
-    accentBg: 'bg-emerald-500/10',
-    accentBorder: 'border-emerald-500/30',
+    accentText: 'text-status-success',
+    accentBg: 'bg-status-success/10',
+    accentBorder: 'border-status-success/25',
     days: track2_days,
     type: 'challenges',
     itemLabel: 'CLI Commands'
@@ -64,9 +63,9 @@ const TRACK_CONFIG = [
     name: 'File Architect',
     icon: FileCode,
     color: 'violet',
-    accentText: 'text-violet-400',
-    accentBg: 'bg-violet-500/10',
-    accentBorder: 'border-violet-500/30',
+    accentText: 'text-status-review',
+    accentBg: 'bg-status-review/10',
+    accentBorder: 'border-status-review/25',
     days: track3_days,
     type: 'files',
     itemLabel: 'File Forensics'
@@ -76,9 +75,9 @@ const TRACK_CONFIG = [
     name: 'Crash Doctor',
     icon: Activity,
     color: 'rose',
-    accentText: 'text-rose-400',
-    accentBg: 'bg-rose-500/10',
-    accentBorder: 'border-rose-500/30',
+    accentText: 'text-status-danger',
+    accentBg: 'bg-status-danger/10',
+    accentBorder: 'border-status-danger/25',
     days: track4_days,
     type: 'processes',
     itemLabel: 'Process Targets'
@@ -88,9 +87,9 @@ const TRACK_CONFIG = [
     name: 'Git Factory',
     icon: GitBranch,
     color: 'amber',
-    accentText: 'text-amber-400',
-    accentBg: 'bg-amber-500/10',
-    accentBorder: 'border-amber-500/30',
+    accentText: 'text-status-warning',
+    accentBg: 'bg-status-warning/10',
+    accentBorder: 'border-status-warning/25',
     days: track5_days,
     type: 'steps',
     itemLabel: 'Conveyor Steps'
@@ -98,44 +97,23 @@ const TRACK_CONFIG = [
 ];
 
 export const AdminModule4Page = () => {
-  const { 
-    tasks, 
-    approveTask, 
-    rejectTask, 
+  const {
+    tasks,
+    approveTask,
+    rejectTask,
     clearTask,
     submitTechHardwarePractice,
     notifications,
-    checkTaskFromNotification 
+    checkTaskFromNotification
   } = useForensics();
+  const {candidateStorage}=useForensics();
 
   const [selectedTrackId, setSelectedTrackId] = useState(1);
   const [feedbackNote, setFeedbackNote] = useState('');
   const [actionMessage, setActionMessage] = useState(null);
-  
-  // Track days in localStorage
-  const [trackProgress, setTrackProgress] = useState({
-    1: 1, 2: 1, 3: 1, 4: 1, 5: 1
-  });
 
-  // Time override state
-  const [overrideTime, setOverrideTime] = useState(() => {
-    return localStorage.getItem('mod4_override_time') === 'true';
-  });
-
-  const loadProgress = () => {
-    setTrackProgress({
-      1: parseInt(localStorage.getItem('mod4_t1Day') || '1', 10),
-      2: parseInt(localStorage.getItem('mod4_t2Day') || '1', 10),
-      3: parseInt(localStorage.getItem('mod4_t3Day') || '1', 10),
-      4: parseInt(localStorage.getItem('mod4_t4Day') || '1', 10),
-      5: parseInt(localStorage.getItem('mod4_t5Day') || '1', 10),
-    });
-  };
-
-  useEffect(() => {
-    loadProgress();
-  }, []);
-
+  const {drillProgress,saveDrill} = useForensics();
+  const trackProgress = Object.fromEntries([1,2,3,4,5].map(id=>[id,drillProgress['mod4_t'+id+'Day']||1]));
   const techTask = tasks?.find(t => t.id === 'mod-4-techhardware') || {
     id: 'mod-4-techhardware',
     title: 'Module 4: Developer & OS Survival',
@@ -145,11 +123,11 @@ export const AdminModule4Page = () => {
 
   // Derive completed tracks: a track is completed if tDay > 6 or if techTask.tracksCleared >= trackId
   const isTrackMastered = (trackId) => {
-    return trackProgress[trackId] > 6 || (techTask.tracksCleared || 0) >= trackId;
+    return trackProgress[trackId] > 6;
   };
 
   const completedTrackCount = [1, 2, 3, 4, 5].filter(id => isTrackMastered(id)).length;
-  
+
   // Total days cleared across curriculum (each track has 6 days)
   const totalDaysCleared = [1, 2, 3, 4, 5].reduce((acc, id) => {
     if (isTrackMastered(id)) return acc + 6;
@@ -164,101 +142,50 @@ export const AdminModule4Page = () => {
     setTimeout(() => setActionMessage(null), 4000);
   };
 
-  const handleApprove = () => {
+  const handleApprove = async () => {
     if (approveTask) {
-      approveTask(
-        'mod-4-techhardware', 
+      if (!await approveTask(
+        'mod-4-techhardware',
         feedbackNote.trim() || 'Supervisor verified candidate developer OS and terminal skills.'
-      );
+      )) return;
       showToast('Module 4 successfully verified and certified!');
       setFeedbackNote('');
     }
   };
 
-  const handleReject = () => {
+  const handleReject = async () => {
     if (rejectTask) {
-      rejectTask(
-        'mod-4-techhardware', 
+      if (!await rejectTask(
+        'mod-4-techhardware',
         feedbackNote.trim() || 'Candidate needs to repeat Developer OS Survival disciplines.'
-      );
+      )) return;
       showToast('Module 4 rejected. Candidate notified to retake disciplines.');
       setFeedbackNote('');
     }
   };
 
-  const handleToggleTimeOverride = () => {
-    const nextVal = !overrideTime;
-    setOverrideTime(nextVal);
-    localStorage.setItem('mod4_override_time', String(nextVal));
-    showToast(`24/7 Time Lock Bypass ${nextVal ? 'ENABLED' : 'DISABLED'}`);
+  const handleResetForCandidate = async () => {
+    if(await clearTask('mod-4-techhardware')) showToast('Candidate progress reset.');
   };
-
-  const handleSimulatePassAll = () => {
-    localStorage.setItem('mod4_t1Day', '7');
-    localStorage.setItem('mod4_t2Day', '7');
-    localStorage.setItem('mod4_t3Day', '7');
-    localStorage.setItem('mod4_t4Day', '7');
-    localStorage.setItem('mod4_t5Day', '7');
-    loadProgress();
-    if (submitTechHardwarePractice) {
-      submitTechHardwarePractice({ tracksCleared: 5 });
-    }
-    showToast('All 5 disciplines simulated as complete!');
+  const handleCompleteSpecificTrack = async id => {
+    if(await saveDrill({['mod4_t'+id+'Day']:7})) showToast('Track '+id+' marked complete by supervisor.');
   };
-
-  const handleResetForCandidate = () => {
-    if (clearTask) {
-      clearTask('mod-4-techhardware');
-    }
-    const keysToReset = [
-      'mod4_t1Day', 'mod4_t2Day', 'mod4_t3Day', 'mod4_t4Day', 'mod4_t5Day',
-      'mod4_t1Index', 'mod4_t2Index', 'mod4_t3Solved', 'mod4_t4Killed', 'mod4_t5Step',
-      'mod4_t1Date', 'mod4_t2Date', 'mod4_t3Date', 'mod4_t4Date', 'mod4_t5Date',
-      'mod4_activeTab'
-    ];
-    keysToReset.forEach(key => localStorage.removeItem(key));
-    loadProgress();
-    showToast('Candidate Module 4 progress reset to Day 1.');
-  };
-
-  const handleCompleteSpecificTrack = (trackId) => {
-    localStorage.setItem(`mod4_t${trackId}Day`, '7');
-    loadProgress();
-    showToast(`Track ${trackId} marked as fully mastered!`);
-  };
-
-  const handleResetSpecificTrack = (trackId) => {
-    localStorage.setItem(`mod4_t${trackId}Day`, '1');
-    localStorage.removeItem(`mod4_t${trackId}Index`);
-    localStorage.removeItem(`mod4_t${trackId}Solved`);
-    localStorage.removeItem(`mod4_t${trackId}Killed`);
-    localStorage.removeItem(`mod4_t${trackId}Step`);
-    loadProgress();
-    showToast(`Track ${trackId} reset to Day 1.`);
+  const handleResetSpecificTrack = async id => {
+    const patch=Object.fromEntries(['Day','Date','Index','Solved','Killed','Step'].map(k=>['mod4_t'+id+k,k==='Day'?1:null]));
+    if(await saveDrill(patch)) showToast('Track '+id+' reset.');
   };
 
   const selectedTrack = TRACK_CONFIG.find(t => t.id === selectedTrackId) || TRACK_CONFIG[0];
   const selectedTrackCurrentDay = trackProgress[selectedTrack.id] || 1;
   const isSelectedTrackDone = isTrackMastered(selectedTrack.id);
 
-  // Time window status
-  const currentHour = new Date().getHours();
-  const isWithinRegularHours = currentHour >= 19 && currentHour < 23;
-  const isAccessAllowed = overrideTime || isWithinRegularHours;
-
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto font-sans">
-      {notifications?.length > 0 && (
-        <CyberNotificationPopup 
-          notifications={notifications} 
-          onCheckTask={checkTaskFromNotification} 
-        />
-      )}
 
       {/* FEEDBACK TOAST */}
       {actionMessage && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-xl bg-slate-900 border border-cyan-500/40 text-cyan-300 shadow-2xl animate-in slide-in-from-bottom-5">
-          <Sparkles className="w-4 h-4 text-cyan-400 shrink-0" />
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-xl bg-surface-card border border-accent-border text-accent shadow-card animate-in slide-in-from-bottom-5">
+          <Sparkles className="w-4 h-4 text-accent shrink-0" />
           <span className="text-sm font-medium">{actionMessage}</span>
         </div>
       )}
@@ -266,8 +193,8 @@ export const AdminModule4Page = () => {
       {/* HEADER SECTION */}
       <PageHeader
         badge={
-          <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/25 text-xs font-mono font-bold">
-            <Cpu className="w-3.5 h-3.5 text-cyan-400" />
+          <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-accent/10 text-accent border border-accent-border text-xs font-mono font-bold">
+            <Cpu className="w-3.5 h-3.5 text-accent" />
             <span>MODULE 04 SUPERVISOR CONTROL</span>
           </span>
         }
@@ -275,21 +202,9 @@ export const AdminModule4Page = () => {
         subtitle="Forensic operational verification across Terminal CLI, File Architecture, Process Management, Keyboard Shortcuts, and Git Workflows."
         actions={
           <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              onClick={handleToggleTimeOverride}
-              className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
-                overrideTime 
-                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25'
-                  : 'bg-surface-raised border-surface-border text-content-muted hover:text-content-primary'
-              }`}
-              title="Toggle 7-11 PM Window Bypass"
-            >
-              {overrideTime ? <Unlock className="w-3.5 h-3.5 text-emerald-400" /> : <Lock className="w-3.5 h-3.5" />}
-              <span>24/7 Bypass: {overrideTime ? 'ON' : 'OFF'}</span>
-            </button>
-            <Button 
-              variant="secondary" 
-              icon={<RotateCcw className="w-3.5 h-3.5" />} 
+            <Button
+              variant="secondary"
+              icon={<RotateCcw className="w-3.5 h-3.5" />}
               onClick={handleResetForCandidate}
             >
               Force Reset Track
@@ -304,16 +219,16 @@ export const AdminModule4Page = () => {
           label="Disciplines Mastered"
           value={`${completedTrackCount} / 5`}
           subtext={`${completedTrackCount === 5 ? 'All 5 disciplines cleared' : `${5 - completedTrackCount} disciplines remaining`}`}
-          icon={<Trophy className="w-4 h-4 text-cyan-400" />}
+          icon={<Trophy className="w-4 h-4 text-accent" />}
           progress={completedTrackCount * 20}
-          progressColor="bg-cyan-500"
+          progressColor="bg-accent-fill"
           variant={completedTrackCount === 5 ? 'success' : 'default'}
         />
         <StatCard
           label="Curriculum Progress"
           value={`${totalDaysCleared} / 30 Days`}
           subtext={`${Math.round((totalDaysCleared / 30) * 100)}% of total syllabus`}
-          icon={<Terminal className="w-4 h-4 text-emerald-400" />}
+          icon={<Terminal className="w-4 h-4 text-status-success" />}
           progress={Math.round((totalDaysCleared / 30) * 100)}
           progressColor="bg-emerald-500"
         />
@@ -321,20 +236,20 @@ export const AdminModule4Page = () => {
           label="Candidate Submission"
           value={isVerified ? 'Verified' : isSubmitted ? 'Pending Review' : 'In Training'}
           subtext={isVerified ? 'Competency certified' : isSubmitted ? 'Ready for supervisor sign-off' : 'Active in workstation'}
-          icon={<Activity className="w-4 h-4 text-amber-400" />}
+          icon={<Activity className="w-4 h-4 text-status-warning" />}
           variant={isVerified ? 'success' : isSubmitted ? 'warning' : 'default'}
         />
         <StatCard
-          label="Session Schedule"
-          value={overrideTime ? '24/7 Bypass' : isWithinRegularHours ? 'Active' : 'Locked'}
-          subtext={overrideTime ? 'Candidate bypass active' : '19:00 - 23:00 IST Window'}
-          icon={<Clock className="w-4 h-4 text-violet-400" />}
-          variant={isAccessAllowed ? 'success' : 'default'}
+          label="Availability"
+          value="Open 24/7"
+          subtext="Time locks removed"
+          icon={<Clock className="w-4 h-4 text-status-review" />}
+          variant="success"
         />
       </div>
 
       {/* SUPERVISOR VERIFICATION & AUDIT ACTIONS */}
-      <Card className="bg-surface-raised border-surface-border">
+      <Card className="bg-surface-card border-surface-border">
         <CardBody className="p-5 sm:p-6">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
             <div className="space-y-1.5 max-w-xl">
@@ -352,7 +267,7 @@ export const AdminModule4Page = () => {
                   ? 'Candidate developer operational skills have been formally certified by the supervisor.'
                   : isSubmitted
                   ? 'Candidate submitted Module 4 practical disciplines. Inspect curriculum logs below before recording a final audit decision.'
-                  : 'Candidate has not submitted Module 4 yet. You can test verdicts or simulate completion using the quick actions.'}
+                  : 'Candidate has not submitted Module 4 yet.'}
               </p>
             </div>
 
@@ -362,34 +277,26 @@ export const AdminModule4Page = () => {
                 placeholder="Audit comments / feedback note..."
                 value={feedbackNote}
                 onChange={(e) => setFeedbackNote(e.target.value)}
-                className="px-3.5 py-2 text-xs rounded-xl bg-surface-base border border-surface-border text-content-primary placeholder:text-content-muted focus:outline-none focus:border-cyan-500/50 min-w-[240px]"
+                className="px-3.5 py-2 text-xs rounded-xl bg-surface-base border border-surface-border text-content-primary placeholder:text-content-secondary focus-visible:outline-accent focus:border-accent-border min-w-[240px]"
               />
               <div className="flex items-center gap-2">
-                <Button 
-                  variant="danger" 
-                  disabled={!isSubmitted && completedTrackCount === 0} 
-                  onClick={handleReject} 
+                <Button
+                  variant="danger"
+                  disabled={!isSubmitted || isVerified}
+                  onClick={handleReject}
                   icon={<XCircle className="w-4 h-4" />}
                 >
                   Reject
                 </Button>
-                <Button 
-                  variant="success" 
-                  disabled={isVerified} 
-                  onClick={handleApprove} 
+                <Button
+                  variant="success"
+                  disabled={!isSubmitted || isVerified}
+                  onClick={handleApprove}
                   icon={<CheckCircle2 className="w-4 h-4" />}
                 >
                   Approve
                 </Button>
-                {!isSubmitted && (
-                  <button
-                    onClick={handleSimulatePassAll}
-                    title="Simulate candidate clearing all 5 tracks"
-                    className="p-2 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-300 hover:bg-cyan-500/20 transition-all text-xs font-semibold cursor-pointer shrink-0"
-                  >
-                    <Zap className="w-4 h-4" />
-                  </button>
-                )}
+
               </div>
             </div>
           </div>
@@ -399,10 +306,10 @@ export const AdminModule4Page = () => {
       {/* 5 DISCIPLINE CARDS BREAKDOWN */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-bold text-content-muted uppercase tracking-wider">
+          <h3 className="text-xs font-bold text-content-secondary uppercase tracking-wider">
             OS Disciplines Verified
           </h3>
-          <span className="text-xs text-content-muted">
+          <span className="text-xs text-content-secondary">
             Click any discipline to view its day-by-day forensic syllabus
           </span>
         </div>
@@ -420,16 +327,16 @@ export const AdminModule4Page = () => {
               <div
                 key={t.id}
                 onClick={() => setSelectedTrackId(t.id)}
-                className={`p-4 rounded-2xl border transition-all cursor-pointer text-left relative overflow-hidden group ${
-                  isSelected 
-                    ? `${t.accentBg} ${t.accentBorder} shadow-lg ring-1 ring-cyan-500/30` 
-                    : 'bg-surface-raised border-surface-border hover:border-surface-border/80 hover:bg-surface-raised/80'
+                className={`crm-card p-4 cursor-pointer text-left relative overflow-hidden group ${
+                  isSelected
+                    ? `${t.accentBg} ${t.accentBorder} shadow-card ring-1 ring-accent`
+                    : 'bg-surface-card border-surface-border hover:border-surface-border/80 hover:bg-surface-card'
                 }`}
               >
                 <div className="flex items-center justify-between mb-3">
                   <div className={`w-9 h-9 rounded-xl flex items-center justify-center border ${
                     isMastered
-                      ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+                      ? 'bg-status-success/10 border-status-success/25 text-status-success'
                       : `${t.accentBg} ${t.accentBorder} ${t.accentText}`
                   }`}>
                     <Icon className="w-4.5 h-4.5" />
@@ -440,24 +347,24 @@ export const AdminModule4Page = () => {
                 </div>
 
                 <div className="space-y-1">
-                  <span className="text-[11px] font-mono text-content-muted block">
+                  <span className="text-[11px] font-mono text-content-secondary block">
                     TRACK 0{t.id}
                   </span>
                   <h4 className="text-sm font-bold text-content-primary truncate">
                     {t.name}
                   </h4>
-                  <p className="text-xs text-content-muted">
+                  <p className="text-xs text-content-secondary">
                     {isMastered ? 'All 6 Days Cleared' : `${clearedDays} of 6 Days Cleared`}
                   </p>
                 </div>
 
                 {/* Progress bar */}
                 <div className="mt-3.5 w-full bg-surface-base h-1.5 rounded-full overflow-hidden">
-                  <div 
+                  <div
                     className={`h-full transition-all duration-300 ${
-                      isMastered ? 'bg-emerald-400' : 'bg-cyan-500'
-                    }`} 
-                    style={{ width: `${pct}%` }} 
+                      isMastered ? 'bg-emerald-400' : 'bg-accent-fill'
+                    }`}
+                    style={{ width: `${pct}%` }}
                   />
                 </div>
               </div>
@@ -467,7 +374,7 @@ export const AdminModule4Page = () => {
       </div>
 
       {/* SELECTED DISCIPLINE FORENSIC SYLLABUS INSPECTOR */}
-      <Card className="bg-surface-raised border-surface-border overflow-hidden">
+      <Card className="bg-surface-card border-surface-border overflow-hidden">
         <CardHeader className="p-5 border-b border-surface-border flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className={`w-9 h-9 rounded-xl flex items-center justify-center border ${selectedTrack.accentBg} ${selectedTrack.accentBorder} ${selectedTrack.accentText}`}>
@@ -482,7 +389,7 @@ export const AdminModule4Page = () => {
                   {isSelectedTrackDone ? 'Mastered' : `Day ${selectedTrackCurrentDay} of 6`}
                 </Badge>
               </div>
-              <p className="text-xs text-content-muted mt-0.5">
+              <p className="text-xs text-content-secondary mt-0.5">
                 {selectedTrack.days?.length || 6} Days of Progressive Drills ({selectedTrack.itemLabel})
               </p>
             </div>
@@ -519,16 +426,16 @@ export const AdminModule4Page = () => {
               return (
                 <div
                   key={d.day}
-                  className={`p-4 rounded-xl border transition-all ${
+                  className={`crm-row p-4 rounded-xl border ${
                     isDayCleared
-                      ? 'bg-emerald-950/10 border-emerald-500/25'
+                      ? 'bg-status-success/10 border-status-success/25'
                       : isDayCurrent
-                      ? 'bg-cyan-950/15 border-cyan-500/40 shadow-sm'
-                      : 'bg-surface-base/60 border-surface-border/50 opacity-60'
+                      ? 'bg-accent/10 border-accent-border shadow-sm'
+                      : 'bg-surface-base/60 border-surface-border'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-[10px] font-mono font-bold tracking-wider uppercase text-content-muted">
+                    <span className="text-[11px] font-mono font-bold tracking-wider uppercase text-content-secondary">
                       Day {d.day}
                     </span>
                     <Badge variant={isDayCleared ? 'success' : isDayCurrent ? 'warning' : 'neutral'}>
@@ -540,13 +447,13 @@ export const AdminModule4Page = () => {
                     {d.title}
                   </h5>
 
-                  <p className="text-xs text-content-muted line-clamp-2 mb-3">
+                  <p className="text-xs text-content-secondary line-clamp-2 mb-3">
                     {d.scenario || d.description || `${itemsList.length} drill targets configured.`}
                   </p>
 
                   <div className="pt-2 border-t border-surface-border/40 flex items-center justify-between text-[11px] text-content-secondary">
                     <span>{itemsList.length} {selectedTrack.itemLabel}</span>
-                    {isDayCleared && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
+                    {isDayCleared && <CheckCircle2 className="w-3.5 h-3.5 text-status-success" />}
                   </div>
                 </div>
               );
@@ -554,8 +461,10 @@ export const AdminModule4Page = () => {
           </div>
         </CardBody>
       </Card>
+      <PracticeStudio moduleId={4} />
     </div>
   );
 };
 
 export default AdminModule4Page;
+import PracticeStudio from './PracticeStudio';
